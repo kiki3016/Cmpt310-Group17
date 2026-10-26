@@ -1,0 +1,167 @@
+"""Scene data model shared by every module.
+
+Everything here is plain data with no pygame dependency, so the detector,
+parser and planner can import it without touching the renderer. To change a
+scene (e.g. the arm moves an object), edit the objects and call
+``sim.render.render(scene)`` again.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass, field
+
+_SQRT_PI = math.sqrt(math.pi)
+_TRI_K = 3 * math.sqrt(3) / 4  # equilateral triangle area = _TRI_K * R^2
+
+
+@dataclass
+class SceneObject:
+    id: int                      # 1..254, also the value in the id/mask map
+    shape: str                   # "square" | "circle" | "triangle"
+    colour: str                  # colour label, e.g. "red"
+    rgb: tuple[int, int, int]    # actual drawn colour (base + jitter)
+    x: float                     # centre, pixels
+    y: float
+    size: float                  # equal-area radius, pixels
+    rotation: float = 0.0        # degrees
+    z: int = 0                   # draw order; higher is on top
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return (self.x, self.y)
+
+    @property
+    def bounding_radius(self) -> float:
+        """Radius of the smallest circle around the object's centre that contains it."""
+        if self.shape == "circle":
+            return self.size
+        if self.shape == "square":
+            return self.size * _SQRT_PI / 2 * math.sqrt(2)
+        if self.shape == "triangle":
+            return self.size * math.sqrt(math.pi / _TRI_K)
+        raise ValueError(f"unknown shape {self.shape!r}")
+
+    def polygon(self) -> list[tuple[float, float]] | None:
+        """Vertices for squares and triangles; None for circles."""
+        if self.shape == "circle":
+            return None
+        r = self.bounding_radius
+        if self.shape == "square":
+            start, n = 45.0, 4
+        else:  # triangle, pointing up at rotation 0
+            start, n = -90.0, 3
+        out = []
+        for k in range(n):
+            a = math.radians(start + self.rotation + k * 360.0 / n)
+            out.append((self.x + r * math.cos(a), self.y + r * math.sin(a)))
+        return out
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["rgb"] = list(self.rgb)
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SceneObject":
+        d = dict(d)
+        d["rgb"] = tuple(d["rgb"])
+        return cls(**d)
+
+
+@dataclass
+class Box:
+    """The target container. (x, y) is the top-left corner."""
+    x: float
+    y: float
+    w: float
+    h: float
+    side: str          # which table edge it sits on: "top" | "left" | "right"
+    wall: int = 8
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return (self.x + self.w / 2, self.y + self.h / 2)
+
+    def contains(self, px: float, py: float, pad: float = 0.0) -> bool:
+        """True if the point is inside the box's inner floor (shrunk by ``pad``)."""
+        m = self.wall + pad
+        return (self.x + m <= px <= self.x + self.w - m
+                and self.y + m <= py <= self.y + self.h - m)
+
+    def distance_to(self, px: float, py: float) -> float:
+        """Distance from a point to the box rectangle (0 if inside)."""
+        dx = max(self.x - px, 0.0, px - (self.x + self.w))
+        dy = max(self.y - py, 0.0, py - (self.y + self.h))
+        return math.hypot(dx, dy)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Lighting:
+    """Multiplicative lighting: a linear gradient plus an optional spotlight."""
+    angle: float = 0.0       # gradient direction, radians
+    gradient: float = 0.0    # gain varies by +/- this across the image
+    spot_x: float = 0.0
+    spot_y: float = 0.0
+    spot_sigma: float = 1.0
+    spot_amp: float = 0.0    # >0 brighter spot, <0 shadowy patch, 0 none
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Scene:
+    width: int
+    height: int
+    seed: int
+    box: Box
+    objects: list[SceneObject] = field(default_factory=list)
+    lighting: Lighting = field(default_factory=Lighting)
+    noise_std: float = 0.0
+    noise_seed: int = 0
+    table_grain: float = 0.0
+
+    def get(self, obj_id: int) -> SceneObject:
+        for o in self.objects:
+            if o.id == obj_id:
+                return o
+        raise KeyError(obj_id)
+
+    def find(self, colour: str | None = None, shape: str | None = None) -> list[SceneObject]:
+        """Ground-truth lookup, e.g. ``scene.find("red", "square")``."""
+        return [o for o in self.objects
+                if (colour is None or o.colour == colour)
+                and (shape is None or o.shape == shape)]
+
+    def objects_in_box(self) -> list[SceneObject]:
+        return [o for o in self.objects if self.box.contains(o.x, o.y)]
+
+    def to_dict(self) -> dict:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "seed": self.seed,
+            "box": self.box.to_dict(),
+            "objects": [o.to_dict() for o in self.objects],
+            "lighting": self.lighting.to_dict(),
+            "noise_std": self.noise_std,
+            "noise_seed": self.noise_seed,
+            "table_grain": self.table_grain,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Scene":
+        return cls(
+            width=d["width"],
+            height=d["height"],
+            seed=d["seed"],
+            box=Box(**d["box"]),
+            objects=[SceneObject.from_dict(o) for o in d["objects"]],
+            lighting=Lighting(**d["lighting"]),
+            noise_std=d["noise_std"],
+            noise_seed=d["noise_seed"],
+            table_grain=d.get("table_grain", 0.0),
+        )
