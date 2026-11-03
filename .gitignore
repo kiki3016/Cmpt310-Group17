@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+.pytest_cache/
+
+# generated data is large (~320 MB for 3,000 objects) and fully reproducible
+# from the seed: python scripts/generate_dataset.py --seed 310
+data/
+screenshots/
