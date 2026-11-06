@@ -60,6 +60,50 @@ greyscale, pixel = object id, 255 = box), `scenes.jsonl` (full scenes) and
 split assigned **per scene**, so objects from one scene never appear in both
 sets. Seed 310 gives 530 scenes / 3,001 objects (~320 MB, git-ignored).
 
+## Detector (`detector/`)
+
+Baseline segmentation: colour thresholding + contour detection in OpenCV.
+It only sees the image, never the `Scene`.
+
+```python
+from detector import detect, extract_features
+
+result = detect(img)            # img = render(scene), RGB
+result.box                      # BoxDetection: bbox, center (drop point), mask
+for d in result.objects:        # Detection: id, contour, bbox, centroid, area, mask
+    feats = extract_features(d, img, result.hsv)
+```
+
+Steps: median blur + HSV -> find the box (saturation > 0.25, largest
+four-cornered blob) and mask it out -> objects = saturation > 0.37 ->
+morphological open/close -> external contours (blobs < 150 px dropped).
+Known weakness: overlapping objects come out as one blob.
+
+```bash
+python scripts/debug_segmentation.py --seed 18 --out screenshots/seg_18.png
+```
+
+## Classifier dataset (JSON)
+
+```bash
+python scripts/build_dataset.py --labelled 3000 --out data/dataset.json
+```
+
+Runs the detector on generated scenes, measures 14 features per detected
+blob (6 colour, 8 shape; see `detector/features.py`) and labels each blob
+by matching it to the generator's true objects (`detector/matching.py`).
+Features come from the image only; labels come from the generator.
+
+Each sample has a `status`: `matched` (one object, usable for training),
+`merged` (overlapping objects joined into one blob, no label), `poor_fit` or
+`false_positive`. Split is 80/20 per scene. Seed 310 gives 772 scenes,
+3,004 matched + 570 merged samples, 2.6 MB.
+
+```python
+from scripts.build_dataset import load_dataset
+X, colours, shapes, rows = load_dataset("data/dataset.json", split="train")
+```
+
 ## Viewer
 
 ```bash

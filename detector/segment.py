@@ -114,3 +114,101 @@ def threshold_objects(
     if box is not None:
         mask[box.mask] = 0
     return mask
+
+
+# --------------------------------------------------------------- clean_mask
+
+def clean_mask(mask: np.ndarray, open_size: int = 3, close_size: int = 5) -> np.ndarray:
+    """Tidy the object mask with morphology.
+
+    open  (erode then dilate): removes white specks smaller than the kernel.
+    close (dilate then erode): fills small black holes inside objects.
+
+    At the default noise level the mask is already almost clean (step 3 found
+    ~0 specks and ~0 holes per scene); this is the safety net for noisier
+    images. Kernels are kept small so they don't round off triangle tips, and
+    the close (5x5) can't bridge the >= 6 px gap the generator leaves between
+    non-overlapping objects.
+    """
+    out = mask
+    if open_size > 1:
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (open_size, open_size))
+        out = cv2.morphologyEx(out, cv2.MORPH_OPEN, k)
+    if close_size > 1:
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_size, close_size))
+        out = cv2.morphologyEx(out, cv2.MORPH_CLOSE, k)
+    return out
+
+
+# --------------------------------------------------------------- find_objects
+
+@dataclass
+class Detection:
+    id: int                            # 1..N within this image (not the generator's id)
+    contour: np.ndarray                # outer outline from cv2.findContours
+    bbox: tuple[int, int, int, int]    # (x, y, w, h)
+    centroid: tuple[float, float]      # (x, y): where the arm should aim
+    area: float                        # pixels inside the outline
+    mask: np.ndarray                   # HxW bool, filled outline
+
+
+def find_objects(mask: np.ndarray, min_area: float = 150) -> list[Detection]:
+    """One Detection per white blob in the cleaned mask.
+
+    Only outer outlines are traced (RETR_EXTERNAL), and each outline is filled,
+    so any hole left inside an object is filled too. Blobs under ``min_area``
+    are dropped: the smallest real object is ~800 px (and >= 55% of it stays
+    visible), so 150 px only removes leftover noise.
+
+    Overlapping objects come out as ONE detection - the known weakness of this
+    baseline.
+    """
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    out: list[Detection] = []
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area < min_area:
+            continue
+        m = cv2.moments(c)
+        if m["m00"] == 0:
+            continue
+        filled = np.zeros(mask.shape, np.uint8)
+        cv2.drawContours(filled, [c], -1, 255, thickness=cv2.FILLED)
+        out.append(Detection(
+            id=0,
+            contour=c,
+            bbox=tuple(int(v) for v in cv2.boundingRect(c)),
+            centroid=(m["m10"] / m["m00"], m["m01"] / m["m00"]),
+            area=float(area),
+            mask=filled > 0,
+        ))
+    # stable order: top-to-bottom, then left-to-right
+    out.sort(key=lambda d: (round(d.centroid[1]), round(d.centroid[0])))
+    for i, d in enumerate(out, start=1):
+        d.id = i
+    return out
+
+
+# --------------------------------------------------------------- detect (all steps)
+
+@dataclass
+class DetectionResult:
+    objects: list[Detection]
+    box: BoxDetection | None
+    hsv: np.ndarray              # blurred HSV image, reused by feature extraction
+    mask: np.ndarray             # cleaned object mask (HxW uint8)
+
+
+def detect(
+    image_rgb: np.ndarray,
+    box_thresh: float = 0.25,
+    obj_thresh: float = 0.37,
+    min_area: float = 150,
+) -> DetectionResult:
+    """Run the whole baseline: image in, list of objects (+ box) out."""
+    hsv = preprocess(image_rgb)                          # step 1
+    box = find_box(hsv, s_thresh=box_thresh)             # step 2
+    raw = threshold_objects(hsv, box, s_thresh=obj_thresh)  # step 3
+    mask = clean_mask(raw)                               # step 4
+    objects = find_objects(mask, min_area=min_area)      # step 5
+    return DetectionResult(objects=objects, box=box, hsv=hsv, mask=mask)
