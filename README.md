@@ -104,6 +104,37 @@ from scripts.build_dataset import load_dataset
 X, colours, shapes, rows = load_dataset("data/dataset.json", split="train")
 ```
 
+## KNN classifier (`classifier/`)
+
+K-nearest-neighbours written from scratch in NumPy (`classifier/knn.py`),
+plus accuracy / F1 / confusion-matrix code (`classifier/metrics.py`). One
+KNN predicts colour from the 6 colour features, another predicts shape from
+the 8 shape features. Features are standardised using the training set.
+
+```bash
+python scripts/train_knn.py --dataset data/dataset.json --out results
+```
+
+Picks k by 5-fold cross-validation on the training split (folds grouped by
+scene), evaluates on the 20% test split, and runs scikit-learn's
+`KNeighborsClassifier` with the same settings for comparison. Writes
+`results/knn_results.json`, `results/knn_confusion.png`, `results/knn_cv.png`.
+
+Results (seed 310):
+
+| dataset | task | k | ours acc / macro-F1 | sklearn acc / macro-F1 | same predictions |
+|---|---|---|---|---|---|
+| default | colour | 3 | 1.000 / 1.000 | 1.000 / 1.000 | 100% |
+| default | shape | 31 | 1.000 / 1.000 | 1.000 / 1.000 | 100% |
+| hard | colour | 11 | 0.983 / 0.984 | 0.983 / 0.984 | 100% |
+| hard | shape | 1 | 0.997 / 0.997 | 0.997 / 0.997 | 100% |
+
+"hard" = `python scripts/build_dataset.py --noise 24 --jitter 35 --min-size 10
+--max-size 18 --out data/dataset_hard.json`. Its colour mistakes are all
+orange<->yellow and orange<->red. These scores only cover objects the
+detector separated cleanly; overlapping objects merge before the KNN sees
+them (~30% of objects), so end-to-end success is ~70%.
+
 ## Viewer
 
 ```bash

@@ -46,8 +46,8 @@ def _r(x: float, nd: int = 5) -> float:
     return round(float(x), nd)
 
 
-def build(labelled: int, seed: int, test_frac: float) -> dict:
-    cfg = SceneConfig()
+def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = None) -> dict:
+    cfg = cfg or SceneConfig()
     gen = SceneGenerator(cfg, seed=seed)
     split_rng = np.random.default_rng(seed + 1)
 
@@ -97,6 +97,9 @@ def build(labelled: int, seed: int, test_frac: float) -> dict:
                            "Train the classifier on split=='train' and status=='matched'.",
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "generator_seed": seed,
+            "generator": {"noise_std": cfg.noise_std, "colour_jitter": cfg.colour_jitter,
+                          "min_size": cfg.min_size, "max_size": cfg.max_size,
+                          "overlap_prob": cfg.overlap_prob},
             "test_frac": test_frac,
             "split_by": "scene",
             "feature_names": FEATURE_NAMES,
@@ -151,9 +154,18 @@ def main() -> None:
                     help="stop once this many 'matched' (usable) samples exist")
     ap.add_argument("--seed", type=int, default=310)
     ap.add_argument("--test-frac", type=float, default=0.2)
+    # difficulty knobs (defaults = the normal generator); e.g. a harder stress-test set:
+    #   --noise 24 --jitter 35 --min-size 10 --max-size 18
+    d = SceneConfig()
+    ap.add_argument("--noise", type=float, default=d.noise_std, help="pixel noise std")
+    ap.add_argument("--jitter", type=int, default=d.colour_jitter, help="+/- RGB variation per object")
+    ap.add_argument("--min-size", type=float, default=d.min_size)
+    ap.add_argument("--max-size", type=float, default=d.max_size)
     args = ap.parse_args()
 
-    data = build(args.labelled, args.seed, args.test_frac)
+    cfg = SceneConfig(noise_std=args.noise, colour_jitter=args.jitter,
+                      min_size=args.min_size, max_size=args.max_size)
+    data = build(args.labelled, args.seed, args.test_frac, cfg)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, indent=1))
