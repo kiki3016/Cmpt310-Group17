@@ -60,6 +60,81 @@ greyscale, pixel = object id, 255 = box), `scenes.jsonl` (full scenes) and
 split assigned **per scene**, so objects from one scene never appear in both
 sets. Seed 310 gives 530 scenes / 3,001 objects (~320 MB, git-ignored).
 
+## Detector (`detector/`)
+
+Baseline segmentation: colour thresholding + contour detection in OpenCV.
+It only sees the image, never the `Scene`.
+
+```python
+from detector import detect, extract_features
+
+result = detect(img)            # img = render(scene), RGB
+result.box                      # BoxDetection: bbox, center (drop point), mask
+for d in result.objects:        # Detection: id, contour, bbox, centroid, area, mask
+    feats = extract_features(d, img, result.hsv)
+```
+
+Steps: median blur + HSV -> find the box (saturation > 0.25, largest
+four-cornered blob) and mask it out -> objects = saturation > 0.37 ->
+morphological open/close -> external contours (blobs < 150 px dropped).
+Known weakness: overlapping objects come out as one blob.
+
+```bash
+python scripts/debug_segmentation.py --seed 18 --out screenshots/seg_18.png
+```
+
+## Classifier dataset (JSON)
+
+```bash
+python scripts/build_dataset.py --labelled 3000 --out data/dataset.json
+```
+
+Runs the detector on generated scenes, measures 14 features per detected
+blob (6 colour, 8 shape; see `detector/features.py`) and labels each blob
+by matching it to the generator's true objects (`detector/matching.py`).
+Features come from the image only; labels come from the generator.
+
+Each sample has a `status`: `matched` (one object, usable for training),
+`merged` (overlapping objects joined into one blob, no label), `poor_fit` or
+`false_positive`. Split is 80/20 per scene. Seed 310 gives 772 scenes,
+3,004 matched + 570 merged samples, 2.6 MB.
+
+```python
+from scripts.build_dataset import load_dataset
+X, colours, shapes, rows = load_dataset("data/dataset.json", split="train")
+```
+
+## KNN classifier (`classifier/`)
+
+K-nearest-neighbours written from scratch in NumPy (`classifier/knn.py`),
+plus accuracy / F1 / confusion-matrix code (`classifier/metrics.py`). One
+KNN predicts colour from the 6 colour features, another predicts shape from
+the 8 shape features. Features are standardised using the training set.
+
+```bash
+python scripts/train_knn.py --dataset data/dataset.json --out results
+```
+
+Picks k by 5-fold cross-validation on the training split (folds grouped by
+scene), evaluates on the 20% test split, and runs scikit-learn's
+`KNeighborsClassifier` with the same settings for comparison. Writes
+`results/knn_results.json`, `results/knn_confusion.png`, `results/knn_cv.png`.
+
+Results (seed 310):
+
+| dataset | task | k | ours acc / macro-F1 | sklearn acc / macro-F1 | same predictions |
+|---|---|---|---|---|---|
+| default | colour | 3 | 1.000 / 1.000 | 1.000 / 1.000 | 100% |
+| default | shape | 31 | 1.000 / 1.000 | 1.000 / 1.000 | 100% |
+| hard | colour | 11 | 0.983 / 0.984 | 0.983 / 0.984 | 100% |
+| hard | shape | 1 | 0.997 / 0.997 | 0.997 / 0.997 | 100% |
+
+"hard" = `python scripts/build_dataset.py --noise 24 --jitter 35 --min-size 10
+--max-size 18 --out data/dataset_hard.json`. Its colour mistakes are all
+orange<->yellow and orange<->red. These scores only cover objects the
+detector separated cleanly; overlapping objects merge before the KNN sees
+them (~30% of objects), so end-to-end success is ~70%.
+
 ## Viewer
 
 ```bash
