@@ -12,9 +12,9 @@ import math
 
 import numpy as np
 
-from .config import COLOURS, SceneConfig
+from .config import BOX_SIDES, COLOURS, SceneConfig
 from .render import object_mask
-from .scene import Box, Lighting, Scene, SceneObject
+from .scene import Arm, Box, Lighting, Scene, SceneObject
 
 
 class SceneGenerator:
@@ -30,7 +30,8 @@ class SceneGenerator:
         rng = np.random.default_rng(seed)
         cfg = self.config
 
-        box = self._place_box(rng)
+        arm = self._place_arm(rng)
+        boxes = self._place_boxes(rng, arm)
         lighting = self._sample_lighting(rng)
         n = int(rng.integers(cfg.min_objects, cfg.max_objects + 1))
 
@@ -38,7 +39,7 @@ class SceneGenerator:
         id_map = np.zeros((cfg.height, cfg.width), dtype=np.uint8)
         full_area: dict[int, int] = {}
         for _ in range(n):
-            obj = self._place_object(rng, objects, box, id_map, full_area)
+            obj = self._place_object(rng, objects, boxes, arm, id_map, full_area)
             if obj is None:  # table too crowded; keep what we have
                 break
             objects.append(obj)
@@ -47,7 +48,8 @@ class SceneGenerator:
             width=cfg.width,
             height=cfg.height,
             seed=seed,
-            box=box,
+            boxes=boxes,
+            arm=arm,
             objects=objects,
             lighting=lighting,
             noise_std=cfg.noise_std,
@@ -57,19 +59,74 @@ class SceneGenerator:
 
     # ------------------------------------------------------------ pieces
 
-    def _place_box(self, rng: np.random.Generator) -> Box:
+    def _place_arm(self, rng: np.random.Generator) -> Arm:
+        cfg = self.config
+        k = cfg.arm_keepout
+        # triangular, peaks at middle
+        x = float(rng.triangular(k, cfg.width / 2, cfg.width - k))
+        y = float(rng.triangular(k, cfg.height / 2, cfg.height - k))
+        # farthest corner sets reach
+        corners = [(0, 0), (cfg.width, 0), (0, cfg.height), (cfg.width, cfg.height)]
+        dists = [math.hypot(cx - x, cy - y) for cx, cy in corners]
+        reach = max(dists)
+        return Arm(x, y, reach)
+
+    def _place_boxes(self, rng: np.random.Generator, arm: Arm) -> list[Box]:
+        cfg = self.config
+        n = int(rng.integers(cfg.min_boxes, cfg.max_boxes + 1))
+        # all sides shuffled, blocked side skipped
+        sides = rng.permutation(BOX_SIDES)
+        boxes: list[Box] = []
+        for side in sides:
+            if len(boxes) == n:
+                break
+            box = self._place_box(rng, str(side), arm, boxes)
+            if box is not None:
+                boxes.append(box)
+        # never empty, force one on side farthest from arm
+        if not boxes:
+            far = self._far_side(arm)
+            box = self._sample_box(rng, far)
+            boxes.append(box)
+        return boxes
+
+    def _far_side(self, arm: Arm) -> str:
+        cfg = self.config
+        dists = {
+            "top": arm.y,
+            "bottom": cfg.height - arm.y,
+            "left": arm.x,
+            "right": cfg.width - arm.x,
+        }
+        return max(dists, key=dists.get)
+
+    def _place_box(self, rng, side: str, arm: Arm, boxes: list[Box]) -> Box | None:
+        cfg = self.config
+        for _ in range(cfg.max_placement_tries):
+            box = self._sample_box(rng, side)
+            # keep off arm base
+            if box.distance_to(arm.x, arm.y) < cfg.arm_keepout:
+                continue
+            # keep off other boxes
+            if any(box.overlaps(b, cfg.box_gap) for b in boxes):
+                continue
+            return box
+        return None
+
+    def _sample_box(self, rng: np.random.Generator, side: str) -> Box:
         cfg = self.config
         bw, bh = (int(v) for v in rng.integers(cfg.box_min, cfg.box_max + 1, size=2))
         m = cfg.box_margin
-        side = str(rng.choice(["top", "left", "right"]))
-        # stay out of the bottom strip where the arm base is
-        y_max = cfg.height - m - bh - cfg.arm_keepout
+        x_max = cfg.width - m - bw
+        y_max = cfg.height - m - bh
         if side == "top":
-            x, y = rng.uniform(m, cfg.width - m - bw), m
+            x, y = rng.uniform(m, x_max), m
+        elif side == "bottom":
+            x, y = rng.uniform(m, x_max), y_max
         elif side == "left":
-            x, y = m, rng.uniform(m, max(m, y_max))
+            x, y = m, rng.uniform(m, y_max)
         else:
-            x, y = cfg.width - m - bw, rng.uniform(m, max(m, y_max))
+            x, y = x_max, rng.uniform(m, y_max)
         return Box(float(x), float(y), float(bw), float(bh), side, cfg.box_wall)
 
     def _sample_lighting(self, rng: np.random.Generator) -> Lighting:
@@ -101,7 +158,7 @@ class SceneGenerator:
         high = low + band
         return float(rng.uniform(low, high))
 
-    def _place_object(self, rng, objects, box, id_map, full_area) -> SceneObject | None:
+    def _place_object(self, rng, objects, boxes, arm, id_map, full_area) -> SceneObject | None:
         cfg = self.config
         shape = str(rng.choice(cfg.shapes))
         colour = str(rng.choice(cfg.colours))
@@ -132,7 +189,7 @@ class SceneGenerator:
                 obj.x = float(rng.uniform(cfg.margin + rb, cfg.width - cfg.margin - rb))
                 obj.y = float(rng.uniform(cfg.margin + rb, cfg.height - cfg.margin - rb))
 
-            if not self._valid(obj, objects, box, allow_overlap=overlap):
+            if not self._valid(obj, objects, boxes, arm, allow_overlap=overlap):
                 continue
 
             # the new object goes on top: make sure nothing underneath is hidden too much
@@ -149,16 +206,16 @@ class SceneGenerator:
             return obj
         return None
 
-    def _valid(self, obj, objects, box, allow_overlap: bool) -> bool:
+    def _valid(self, obj, objects, boxes, arm, allow_overlap: bool) -> bool:
         cfg = self.config
         rb = obj.bounding_radius
         if not (cfg.margin + rb <= obj.x <= cfg.width - cfg.margin - rb
                 and cfg.margin + rb <= obj.y <= cfg.height - cfg.margin - rb):
             return False
-        if box.distance_to(obj.x, obj.y) < rb + cfg.gap:
-            return False
-        ax, ay = cfg.arm_base
-        if math.hypot(obj.x - ax, obj.y - ay) < cfg.arm_keepout + rb:
+        for b in boxes:
+            if b.distance_to(obj.x, obj.y) < rb + cfg.gap:
+                return False
+        if arm.distance_to(obj.x, obj.y) < cfg.arm_keepout + rb:
             return False
         if not allow_overlap:
             for o in objects:

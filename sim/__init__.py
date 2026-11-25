@@ -2,10 +2,10 @@
 from .config import COLOURS, SHAPES, SceneConfig
 from .generator import SceneGenerator
 from .render import BOX_ID, array_to_surface, object_labels, render, render_id_map
-from .scene import Box, Lighting, Scene, SceneObject
+from .scene import Arm, Box, Lighting, Scene, SceneObject
 
 __all__ = [
     "COLOURS", "SHAPES", "SceneConfig", "SceneGenerator",
     "BOX_ID", "array_to_surface", "object_labels", "render", "render_id_map",
-    "Box", "Lighting", "Scene", "SceneObject",
+    "Arm", "Box", "Lighting", "Scene", "SceneObject",
 ]

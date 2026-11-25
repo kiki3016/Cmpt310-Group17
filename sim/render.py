@@ -3,7 +3,7 @@
 Main entry points:
     render(scene)              -> HxWx3 uint8 RGB image (the "camera" view)
     render(scene, clean=True)  -> same scene with no noise / lighting
-    render_id_map(scene)       -> HxW uint8: 0 table, BOX_ID box, else object id
+    render_id_map(scene)       -> HxW uint8: 0 table, BOX_ID boxes, else object id
     object_labels(scene)       -> per-object ground truth incl. visible area/bbox
 """
 from __future__ import annotations
@@ -58,10 +58,11 @@ def object_mask(obj: SceneObject, width: int, height: int) -> np.ndarray:
 # ----------------------------------------------------------------- rendering
 
 def render_id_map(scene: Scene) -> np.ndarray:
-    """HxW uint8 instance map in draw order: 0 table, BOX_ID box, else object id."""
+    """HxW uint8 instance map in draw order: 0 table, BOX_ID boxes, else object id."""
     surf = pygame.Surface((scene.width, scene.height))
     surf.fill((0, 0, 0))
-    draw_box(surf, scene.box, wall=(BOX_ID,) * 3, floor=(BOX_ID,) * 3)
+    for b in scene.boxes:
+        draw_box(surf, b, wall=(BOX_ID,) * 3, floor=(BOX_ID,) * 3)
     for o in sorted(scene.objects, key=lambda o: o.z):
         draw_object(surf, o, (o.id,) * 3)
     return np.ascontiguousarray(pygame.surfarray.array_red(surf).T)
@@ -84,7 +85,8 @@ def render(scene: Scene, clean: bool = False, return_id_map: bool = False):
     """Render the camera image. Same scene -> same image (noise is seeded)."""
     surf = pygame.Surface((scene.width, scene.height))
     surf.fill(TABLE_RGB)
-    draw_box(surf, scene.box)
+    for b in scene.boxes:
+        draw_box(surf, b)
     for o in sorted(scene.objects, key=lambda o: o.z):
         draw_object(surf, o)
     img = surface_to_array(surf)

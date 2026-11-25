@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 SHAPES = ("square", "circle", "triangle")
+# box edges, one box per edge
+BOX_SIDES = ("top", "bottom", "left", "right")
 
 # Base RGB for each colour label. Red/orange and blue/purple are deliberately
 # close so the colour classifier has hard cases to learn from.
@@ -49,15 +51,17 @@ class SceneConfig:
     min_visible: float = 0.55        # every object keeps >= this fraction visible
     max_placement_tries: int = 150
 
-    # Target box (placed along the top, left or right edge)
+    # Target boxes, each on own edge, side names it
+    min_boxes: int = 1
+    max_boxes: int = 3
+    box_gap: int = 20                # min space between boxes
     box_min: int = 100
     box_max: int = 140
     box_wall: int = 8
     box_margin: int = 10
 
-    # Area kept clear for the arm base (bottom centre)
-    arm_base: tuple[int, int] = (320, 470)
-    arm_keepout: int = 50
+    # Arm base, random spot, biased to middle
+    arm_keepout: int = 50            # clear radius round base
 
     # Image corruption (applied when rendering, not part of the labels)
     noise_std: float = 8.0           # Gaussian pixel noise, in 0-255 units

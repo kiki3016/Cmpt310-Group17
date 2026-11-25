@@ -75,7 +75,7 @@ class Box:
     y: float
     w: float
     h: float
-    side: str          # which table edge it sits on: "top" | "left" | "right"
+    side: str          # which table edge it sits on: "top" | "bottom" | "left" | "right"
     wall: int = 8
 
     @property
@@ -93,6 +93,34 @@ class Box:
         dx = max(self.x - px, 0.0, px - (self.x + self.w))
         dy = max(self.y - py, 0.0, py - (self.y + self.h))
         return math.hypot(dx, dy)
+
+    def overlaps(self, other: "Box", pad: float = 0.0) -> bool:
+        # rects closer than pad
+        apart_x = self.x + self.w + pad <= other.x or other.x + other.w + pad <= self.x
+        apart_y = self.y + self.h + pad <= other.y or other.y + other.h + pad <= self.y
+        return not (apart_x or apart_y)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Arm:
+    x: float           # base centre, pixels
+    y: float
+    reach: float       # max extension, covers whole table
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return (self.x, self.y)
+
+    @property
+    def arm_base(self) -> tuple[float, float]:
+        # RobotArm(scene.arm) reads this
+        return (self.x, self.y)
+
+    def distance_to(self, px: float, py: float) -> float:
+        return math.hypot(px - self.x, py - self.y)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -117,7 +145,8 @@ class Scene:
     width: int
     height: int
     seed: int
-    box: Box
+    boxes: list[Box]
+    arm: Arm
     objects: list[SceneObject] = field(default_factory=list)
     lighting: Lighting = field(default_factory=Lighting)
     noise_std: float = 0.0
@@ -137,14 +166,16 @@ class Scene:
                 and (shape is None or o.shape == shape)]
 
     def objects_in_box(self) -> list[SceneObject]:
-        return [o for o in self.objects if self.box.contains(o.x, o.y)]
+        # in any box
+        return [o for o in self.objects if any(b.contains(o.x, o.y) for b in self.boxes)]
 
     def to_dict(self) -> dict:
         return {
             "width": self.width,
             "height": self.height,
             "seed": self.seed,
-            "box": self.box.to_dict(),
+            "boxes": [b.to_dict() for b in self.boxes],
+            "arm": self.arm.to_dict(),
             "objects": [o.to_dict() for o in self.objects],
             "lighting": self.lighting.to_dict(),
             "noise_std": self.noise_std,
@@ -158,7 +189,8 @@ class Scene:
             width=d["width"],
             height=d["height"],
             seed=d["seed"],
-            box=Box(**d["box"]),
+            boxes=[Box(**b) for b in d["boxes"]],
+            arm=Arm(**d["arm"]),
             objects=[SceneObject.from_dict(o) for o in d["objects"]],
             lighting=Lighting(**d["lighting"]),
             noise_std=d["noise_std"],
