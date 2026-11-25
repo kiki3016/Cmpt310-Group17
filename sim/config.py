@@ -28,15 +28,17 @@ class SceneConfig:
     height: int = 480
 
     # Objects
-    min_objects: int = 3
-    max_objects: int = 8
+    min_objects: int = 6
+    max_objects: int = 12
     shapes: tuple[str, ...] = SHAPES
     colours: tuple[str, ...] = tuple(COLOURS)
     # "size" is the radius of a circle with the same area as the object, so
     # every shape at a given size has (almost) the same pixel area and area
     # alone can't give away the shape label.
-    min_size: float = 16.0
+    min_size: float = 12.0           # lower breaks detector w/ overlap
     max_size: float = 30.0
+    size_tiers: int = 3              # small/medium/large bands, 1 = plain range
+    tier_gap: float = 3.0            # empty gap between bands
     colour_jitter: int = 14          # +/- per RGB channel, per object
     rotate: bool = True              # random rotation for squares/triangles
 

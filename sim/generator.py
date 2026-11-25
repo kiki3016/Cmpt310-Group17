@@ -91,6 +91,16 @@ class SceneGenerator:
         rgb = np.clip(base + rng.integers(-j, j + 1, size=3), 0, 255)
         return tuple(int(v) for v in rgb)
 
+    def _sample_size(self, rng: np.random.Generator) -> float:
+        cfg = self.config
+        # split range into equal bands, gap between
+        total_gap = cfg.tier_gap * (cfg.size_tiers - 1)
+        band = (cfg.max_size - cfg.min_size - total_gap) / cfg.size_tiers
+        tier = int(rng.integers(cfg.size_tiers))
+        low = cfg.min_size + tier * (band + cfg.tier_gap)
+        high = low + band
+        return float(rng.uniform(low, high))
+
     def _place_object(self, rng, objects, box, id_map, full_area) -> SceneObject | None:
         cfg = self.config
         shape = str(rng.choice(cfg.shapes))
@@ -102,7 +112,7 @@ class SceneGenerator:
             rgb=self._sample_rgb(rng, colour),
             x=0.0,
             y=0.0,
-            size=float(rng.uniform(cfg.min_size, cfg.max_size)),
+            size=self._sample_size(rng),
             rotation=float(rng.uniform(0, 360)) if (cfg.rotate and shape != "circle") else 0.0,
             z=len(objects),
         )
