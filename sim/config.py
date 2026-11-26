@@ -22,6 +22,13 @@ TABLE_RGB = (196, 186, 166)
 BOX_WALL_RGB = (95, 68, 45)
 BOX_FLOOR_RGB = (150, 125, 95)
 
+# arm drawing, overlay only, not in camera image
+ARM_RGB = (75, 78, 88)
+ARM_JOINT_RGB = (40, 42, 48)
+ARM_WIDTH = 10
+CLAW_LEN = 16
+CLAW_SPREAD = 0.5                    # prong angle off forearm, rad
+
 
 @dataclass
 class SceneConfig:
@@ -62,6 +69,7 @@ class SceneConfig:
 
     # Arm base, random spot, biased to middle
     arm_keepout: int = 50            # clear radius round base
+    arm_rest_bend: float = 2.4       # elbow bend at rest, rad, tucked
 
     # Image corruption (applied when rendering, not part of the labels)
     noise_std: float = 8.0           # Gaussian pixel noise, in 0-255 units

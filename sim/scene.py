@@ -109,6 +109,9 @@ class Arm:
     x: float           # base centre, pixels
     y: float
     reach: float       # max extension, covers whole table
+    # radians, screen coords so +angle turns clockwise
+    shoulder: float = 0.0    # upper arm, from +x
+    elbow: float = 0.0       # forearm, relative to upper arm, 0 = straight
 
     @property
     def center(self) -> tuple[float, float]:
@@ -118,6 +121,27 @@ class Arm:
     def arm_base(self) -> tuple[float, float]:
         # RobotArm(scene.arm) reads this
         return (self.x, self.y)
+
+    @property
+    def upper(self) -> float:
+        # equal links, claw reaches 0..reach
+        return self.reach / 2
+
+    @property
+    def fore(self) -> float:
+        return self.reach / 2
+
+    def elbow_point(self) -> tuple[float, float]:
+        ex = self.x + self.upper * math.cos(self.shoulder)
+        ey = self.y + self.upper * math.sin(self.shoulder)
+        return (ex, ey)
+
+    def claw_point(self) -> tuple[float, float]:
+        ex, ey = self.elbow_point()
+        heading = self.shoulder + self.elbow
+        cx = ex + self.fore * math.cos(heading)
+        cy = ey + self.fore * math.sin(heading)
+        return (cx, cy)
 
     def distance_to(self, px: float, py: float) -> float:
         return math.hypot(px - self.x, py - self.y)

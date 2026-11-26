@@ -69,7 +69,9 @@ class SceneGenerator:
         corners = [(0, 0), (cfg.width, 0), (0, cfg.height), (cfg.width, cfg.height)]
         dists = [math.hypot(cx - x, cy - y) for cx, cy in corners]
         reach = max(dists)
-        return Arm(x, y, reach)
+        # rest pose, random heading, elbow tucked
+        shoulder = float(rng.uniform(0, 2 * math.pi))
+        return Arm(x, y, reach, shoulder, cfg.arm_rest_bend)
 
     def _place_boxes(self, rng: np.random.Generator, arm: Arm) -> list[Box]:
         cfg = self.config
