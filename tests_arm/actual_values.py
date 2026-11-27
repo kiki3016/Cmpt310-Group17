@@ -1,14 +1,13 @@
 from sim.config import SceneConfig
 from arm.awareness import RobotArm
-from sim.scene import SceneObject
 from sim.generator import SceneGenerator
-# Create the simulator configuration
-config = SceneConfig()
-generator=SceneGenerator(config)
-scene=generator.generate()
 
-# Create the robot using that configuration
-robot = RobotArm(config)
+
+config = SceneConfig()
+generator = SceneGenerator(config)
+scene = generator.generate()
+
+robot = RobotArm(scene.arm)
 
 # Display the robot's position
 print("Robot X:", robot.x)
