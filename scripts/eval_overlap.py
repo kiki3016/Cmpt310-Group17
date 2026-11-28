@@ -1,4 +1,5 @@
 """
+
     python scripts/eval_overlap.py --scenes 400 --overlap-prob 0.6 --out results/overlap_baseline
 
 Objects are grouped by how much they take part in an overlap, using the
@@ -10,6 +11,17 @@ generator's ground truth (never used by the robot itself):
   hidden <20%    80-99% of its area visible
   hidden 20-45%  55-80% visible (the generator never hides more than 45%)
 
+and, for overlapping objects, by whether an overlapping partner has the SAME
+colour label, which matters for step 3 (K-means on colour can split two
+differently coloured objects but not two same-coloured ones).
+
+It also runs an "oracle mask" check: the same KNN given each object's TRUE
+visible pixels. That separates the two problems: segmentation (blobs merge)
+and features (a partly hidden shape no longer looks like its class).
+
+Evaluation scenes use a different seed from the training data and, by
+default, a higher overlap probability so every group has enough objects.
+Writes overlap_results.json, overlap_summary.md and overlap_baseline.png.
 """
 from __future__ import annotations
 
@@ -94,13 +106,13 @@ def classify(models, det, img, hsv) -> dict:
     return p
 
 
-def evaluate_scenes(models, n_scenes: int, seed: int, cfg: SceneConfig):
+def evaluate_scenes(models, n_scenes: int, seed: int, cfg: SceneConfig, method: str = "threshold"):
     gen = SceneGenerator(cfg, seed=seed)
     objects, merged_blobs = [], []
     for s in range(n_scenes):
         scene = gen.generate()
         img, id_map = render(scene, return_id_map=True)
-        result = detect(img)
+        result = detect(img, method=method)
         matches, missed = match_detections(result.objects, id_map)
 
         # classify every blob once
@@ -207,7 +219,7 @@ def to_markdown(summary: dict, args, ks: dict) -> str:
     lines = [
         "# Overlap baseline (Milestone 2, step 1)",
         "",
-        f"Detector: colour threshold + contours. KNN k: colour={ks['colour']}, shape={ks['shape']} "
+        f"Detector: {args.method}. KNN k: colour={ks['colour']}, shape={ks['shape']} "
         f"(trained on `{args.train_dataset}` train split).",
         f"Evaluation: {args.scenes} new scenes, seed {args.seed}, overlap_prob {args.overlap_prob}. "
         "Every true object is scored, not just cleanly separated blobs.",
@@ -291,6 +303,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=9310, help="evaluation seed (different from training)")
     ap.add_argument("--overlap-prob", type=float, default=0.6,
                     help="generator overlap probability for evaluation scenes (default config: 0.25)")
+    ap.add_argument("--method", default="threshold", choices=["threshold", "kmeans"],
+                    help="segmentation method passed to detector.detect")
     ap.add_argument("--out", default="results/overlap_baseline")
     args = ap.parse_args()
 
@@ -303,7 +317,7 @@ def main() -> None:
     models = train_models(path, seed=0)
     ks = {t: m[2] for t, m in models.items()}
     cfg = SceneConfig(overlap_prob=args.overlap_prob)
-    objects, merged_blobs = evaluate_scenes(models, args.scenes, args.seed, cfg)
+    objects, merged_blobs = evaluate_scenes(models, args.scenes, args.seed, cfg, args.method)
     summary = summarise(objects, merged_blobs)
 
     md = to_markdown(summary, args, ks)
