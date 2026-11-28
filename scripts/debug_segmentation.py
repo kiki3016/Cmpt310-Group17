@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from detector.segment import clean_mask, find_box, find_objects, preprocess, threshold_objects
-from sim import SceneGenerator, render
+from detector.segment import (clean_mask, find_box, find_objects, kmeans_foreground, kmeans_objects,
+                              preprocess, threshold_objects)
+from sim import SceneConfig, SceneGenerator, render
 
 
 def label(img: np.ndarray, text: str) -> np.ndarray:
@@ -71,24 +72,31 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=4)
     ap.add_argument("--blur", default="median", choices=["median", "gaussian", "none"])
     ap.add_argument("--thresh", type=float, default=0.37, help="object saturation cutoff (0-1)")
+    ap.add_argument("--method", default="threshold", choices=["threshold", "kmeans"])
+    ap.add_argument("--overlap-prob", type=float, default=SceneConfig().overlap_prob)
     ap.add_argument("--out", default="screenshots/seg_debug.png")
     args = ap.parse_args()
 
-    scene = SceneGenerator().generate(seed=args.seed)
+    scene = SceneGenerator(SceneConfig(overlap_prob=args.overlap_prob)).generate(seed=args.seed)
     img = render(scene)                                   # RGB
     hsv = preprocess(img, blur=args.blur)
     blurred = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
     box = find_box(hsv)
-    mask = threshold_objects(hsv, box, s_thresh=args.thresh)
+    if args.method == "threshold":
+        mask = threshold_objects(hsv, box, s_thresh=args.thresh)
+        mask_title = f"5. object mask (S > {args.thresh:.2f})"
+    else:
+        mask, cut = kmeans_foreground(hsv, box)
+        mask_title = f"5. K-means k=2 mask (S > {cut:.2f})"
     cleaned = clean_mask(mask)
-    objects = find_objects(cleaned)
+    objects = find_objects(cleaned) if args.method == "threshold" else kmeans_objects(hsv, cleaned)
 
     panels = [
         label(img, "1. camera image"),
         label(blurred, f"2. {args.blur} blur 5x5"),
         label(gray3(hsv[..., 1]), "3. saturation (bright = vivid)"),
         box_panel(img, box),
-        label(gray3(mask), f"5. object mask (S > {args.thresh:.2f})"),
+        label(gray3(mask), mask_title),
         label(gray3(cleaned), "6. cleaned (open 3, close 5)"),
         objects_panel(img, objects, box),
     ]

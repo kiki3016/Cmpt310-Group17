@@ -8,6 +8,8 @@ from .segment import (
     detect,
     find_box,
     find_objects,
+    kmeans_foreground,
+    kmeans_objects,
     preprocess,
     threshold_objects,
 )
@@ -15,5 +17,6 @@ from .segment import (
 __all__ = [
     "BoxDetection", "Detection", "DetectionResult",
     "clean_mask", "detect", "find_box", "find_objects", "preprocess", "threshold_objects",
+    "kmeans_foreground", "kmeans_objects",
     "FEATURE_NAMES", "extract_features", "feature_vector",
 ]

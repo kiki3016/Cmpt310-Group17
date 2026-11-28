@@ -5,8 +5,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from detector.segment import find_box, preprocess, threshold_objects
-from sim import BOX_ID, SceneGenerator, render, render_id_map
+from detector.kmeans import KMeans
+from detector.matching import match_detections
+from detector.segment import detect, find_box, kmeans_foreground, preprocess, threshold_objects
+from sim import BOX_ID, SceneConfig, SceneGenerator, render, render_id_map
 
 
 def _iou(a, b):
@@ -74,3 +76,44 @@ def test_threshold_objects_output_format():
     m = threshold_objects(hsv, find_box(hsv))
     assert m.dtype == np.uint8 and m.shape == hsv.shape[:2]
     assert set(np.unique(m)) <= {0, 255}
+
+
+# ------------------------------------------------------------------ K-means
+
+def test_kmeans_finds_separated_groups():
+    rng = np.random.default_rng(0)
+    centres = np.array([[0, 0], [5, 5], [0, 5]])
+    X = np.vstack([c + 0.3 * rng.standard_normal((50, 2)) for c in centres])
+    km = KMeans(k=3, seed=0).fit(X)
+    # every true group ends up in exactly one cluster
+    for g in range(3):
+        assert len(set(km.labels_[g * 50:(g + 1) * 50])) == 1
+    assert len(set(km.labels_)) == 3
+
+
+def test_kmeans_foreground_matches_true_pixels():
+    gen = SceneGenerator(seed=21)
+    tp = fp = fn = 0
+    for _ in range(20):
+        s = gen.generate()
+        img, ids = render(s, return_id_map=True)
+        hsv = preprocess(img)
+        m = kmeans_foreground(hsv, find_box(hsv))[0] > 0
+        gt = (ids > 0) & (ids < BOX_ID)
+        tp += (m & gt).sum()
+        fp += (m & ~gt).sum()
+        fn += (~m & gt).sum()
+    assert tp / (tp + fn) > 0.99
+    assert tp / (tp + fp) > 0.99
+
+
+def test_kmeans_splits_different_colour_overlaps():
+    gen = SceneGenerator(SceneConfig(overlap_prob=0.6), seed=5)
+    n_matched = {"threshold": 0, "kmeans": 0}
+    for _ in range(15):
+        s = gen.generate()
+        img, ids = render(s, return_id_map=True)
+        for method in n_matched:
+            matches, _ = match_detections(detect(img, method=method).objects, ids)
+            n_matched[method] += sum(m.status == "matched" for m in matches)
+    assert n_matched["kmeans"] > 1.5 * n_matched["threshold"]
