@@ -40,4 +40,19 @@ class Vocabulary:
 
     def lookup(self, word: str) -> tuple[str, str] | None:
         """Returns (slot, label) for a known word, or None"""
-        return self._lookup.get(word)
+        found = self._lookup.get(word)
+
+        # plurals: squares -> square, boxes -> box
+        if found is None and word.endswith("s"):
+            found = self._lookup.get(word[:-1])
+        if found is None and word.endswith("es"):
+            found = self._lookup.get(word[:-2])
+
+        return found
+
+    def is_plural(self, word: str) -> bool:
+        # known as typed = singular
+        if word in self._lookup:
+            return False
+
+        return self.lookup(word) is not None
