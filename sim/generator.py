@@ -69,9 +69,15 @@ class SceneGenerator:
         corners = [(0, 0), (cfg.width, 0), (0, cfg.height), (cfg.width, cfg.height)]
         dists = [math.hypot(cx - x, cy - y) for cx, cy in corners]
         reach = max(dists)
-        # rest pose, random heading, elbow tucked
-        shoulder = float(rng.uniform(0, 2 * math.pi))
-        return Arm(x, y, reach, shoulder, cfg.arm_rest_bend)
+        # rest pose, upper arm toward far corner, elbow stays on table
+        far_x, far_y = corners[dists.index(reach)]
+        shoulder = math.atan2(far_y - y, far_x - x)
+        arm = Arm(x, y, reach, shoulder, cfg.arm_rest_bend)
+        # fold whichever way keeps claw on table
+        cx, cy = arm.claw_point()
+        if not (0 <= cx <= cfg.width and 0 <= cy <= cfg.height):
+            arm.elbow = -cfg.arm_rest_bend
+        return arm
 
     def _place_boxes(self, rng: np.random.Generator, arm: Arm) -> list[Box]:
         cfg = self.config

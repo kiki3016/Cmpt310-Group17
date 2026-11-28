@@ -29,6 +29,17 @@ ARM_WIDTH = 10
 CLAW_LEN = 16
 CLAW_SPREAD = 0.5                    # prong angle off forearm, rad
 
+# start menu presets, SceneConfig overrides
+CANVAS_PRESETS = {
+    "small": {"width": 480, "height": 360, "min_objects": 3, "max_objects": 8},
+    "medium": {"width": 640, "height": 480, "min_objects": 6, "max_objects": 12},
+    "large": {"width": 800, "height": 600, "min_objects": 8, "max_objects": 16},
+}
+COMPLEXITY_PRESETS = {
+    "easy": {"overlap_prob": 0.0, "max_boxes": 1},
+    "normal": {},
+}
+
 
 @dataclass
 class SceneConfig:
@@ -77,3 +88,9 @@ class SceneConfig:
     spotlight_prob: float = 0.5      # chance of an extra bright/dark spot
     spotlight_max: float = 0.25
     table_grain: float = 5.0         # subtle wood-grain stripes on the table
+
+    @classmethod
+    def from_presets(cls, canvas: str = "medium", complexity: str = "normal") -> "SceneConfig":
+        settings = dict(CANVAS_PRESETS[canvas])
+        settings.update(COMPLEXITY_PRESETS[complexity])
+        return cls(**settings)

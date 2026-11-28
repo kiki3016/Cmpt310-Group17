@@ -176,6 +176,40 @@ class Scene:
     noise_std: float = 0.0
     noise_seed: int = 0
     table_grain: float = 0.0
+    # held by claw, off table, not rendered
+    carried: SceneObject | None = None
+
+    def grab(self) -> SceneObject | None:
+        """Topmost object under claw, None if claw full or nothing there"""
+        if self.carried is not None:
+            return None
+
+        cx, cy = self.arm.claw_point()
+        under = []
+        for o in self.objects:
+            if math.hypot(o.x - cx, o.y - cy) <= o.size:
+                under.append(o)
+
+        if not under:
+            return None
+
+        obj = max(under, key=lambda o: o.z)
+        self.objects.remove(obj)
+        self.carried = obj
+        return obj
+
+    def release(self) -> SceneObject | None:
+        """Drops held object at claw, lands on top"""
+        obj = self.carried
+        if obj is None:
+            return None
+
+        obj.x, obj.y = self.arm.claw_point()
+        heights = [o.z for o in self.objects]
+        obj.z = max(heights, default=0) + 1
+        self.objects.append(obj)
+        self.carried = None
+        return obj
 
     def get(self, obj_id: int) -> SceneObject:
         for o in self.objects:

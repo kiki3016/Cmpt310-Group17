@@ -1,7 +1,10 @@
 """Open command window: python -m interface [--seed 310]"""
 import argparse
 
+from sim import SceneConfig
+
 from .command_window import CommandWindow
+from .start_menu import StartMenu
 
 
 def main():
@@ -12,7 +15,12 @@ def main():
     argument_parser.add_argument("--seed", type=int, default=None, help="seed for repeatable scenes")
     arguments = argument_parser.parse_args()
 
-    window = CommandWindow(seed=arguments.seed)
+    picked = StartMenu().run()
+    if picked is None:
+        return
+
+    config = SceneConfig.from_presets(**picked)
+    window = CommandWindow(seed=arguments.seed, config=config)
     window.run()
 
 
