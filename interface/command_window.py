@@ -1,9 +1,10 @@
-"""Window showing a scene, highlights objects matching typed commands"""
+"""Window showing a scene, highlights matches, plays arm steps"""
 import pygame
 
 from parser import CommandParser, ParsedCommand
-from sim import SceneGenerator, SceneObject
+from sim import SceneConfig, SceneGenerator, SceneObject
 
+from .arm_runner import ArmRunner
 from .scene_view import SceneView
 from .text_box import TextBox
 
@@ -14,16 +15,19 @@ STATUS_HEIGHT = 28
 STATUS_BACKGROUND = (0, 0, 0)
 STATUS_COLOUR = (200, 200, 200)
 PADDING = 6
+FPS = 60
 
 
 class CommandWindow:
 
-    def __init__(self, seed: int | None = None):
+    def __init__(self, seed: int | None = None, config: SceneConfig | None = None):
         pygame.init()
-        self._generator = SceneGenerator(seed=seed)
+        self._generator = SceneGenerator(config, seed=seed)
         self._parser = CommandParser()
         self._font = pygame.font.Font(None, FONT_SIZE)
         self._status = ""
+        self._task: ArmRunner | None = None
+        self._clock = pygame.time.Clock()
 
         scene = self._generator.generate()
         self._view = SceneView(scene)
@@ -42,10 +46,28 @@ class CommandWindow:
         running = True
         while running:
             self._draw()
-            event = pygame.event.wait()
-            running = self._handle(event)
+            if self._task is not None:
+                running = self._animate()
+            else:
+                event = pygame.event.wait()
+                running = self._handle(event)
 
         pygame.quit()
+
+    def _animate(self) -> bool:
+        """One arm frame, only quit keys work while moving"""
+        self._task.step()
+        if self._task.done:
+            self._task = None
+
+        self._clock.tick(FPS)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return False
+
+        return True
 
     def _handle(self, event: pygame.event.Event) -> bool:
         """Returns False when window should close"""
@@ -81,6 +103,10 @@ class CommandWindow:
         self._view.highlight(match_ids)
 
         self._status = self._describe(command, len(matches))
+
+    def run_arm(self, steps: list[tuple]):
+        # arm module output plugs in here, see ArmRunner
+        self._task = ArmRunner(self._view, steps)
 
     def _find_matches(self, command: ParsedCommand) -> list[SceneObject]:
         # find(None, None) returns every object

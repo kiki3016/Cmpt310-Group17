@@ -3,11 +3,13 @@
 Main entry points:
     render(scene)              -> HxWx3 uint8 RGB image (the "camera" view)
     render(scene, clean=True)  -> same scene with no noise / lighting
-    render_id_map(scene)       -> HxW uint8: 0 table, BOX_ID box, else object id
+    render_id_map(scene)       -> HxW uint8: 0 table, BOX_ID boxes, else object id
     object_labels(scene)       -> per-object ground truth incl. visible area/bbox
+    draw_arm(surface, arm)     -> arm overlay on a pygame surface
 """
 from __future__ import annotations
 
+import math
 import os
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -15,8 +17,9 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import numpy as np
 import pygame
 
-from .config import BOX_FLOOR_RGB, BOX_WALL_RGB, TABLE_RGB
-from .scene import Box, Lighting, Scene, SceneObject
+from .config import (ARM_JOINT_RGB, ARM_RGB, ARM_WIDTH, BOX_FLOOR_RGB, BOX_WALL_RGB, CLAW_LEN,
+                     CLAW_SPREAD, TABLE_RGB)
+from .scene import Arm, Box, Lighting, Scene, SceneObject
 
 BOX_ID = 255
 
@@ -35,6 +38,24 @@ def draw_box(surface: pygame.Surface, box: Box, wall=BOX_WALL_RGB, floor=BOX_FLO
     rect = pygame.Rect(round(box.x), round(box.y), round(box.w), round(box.h))
     pygame.draw.rect(surface, floor, rect)
     pygame.draw.rect(surface, wall, rect, width=box.wall)
+
+
+def draw_arm(surface: pygame.Surface, arm: Arm) -> None:
+    # overlay, call after blitting camera image
+    base = arm.center
+    elbow = arm.elbow_point()
+    claw = arm.claw_point()
+    pygame.draw.line(surface, ARM_RGB, base, elbow, ARM_WIDTH)
+    pygame.draw.line(surface, ARM_RGB, elbow, claw, ARM_WIDTH)
+    # two prongs off forearm
+    heading = arm.shoulder + arm.elbow
+    for side in (-1, 1):
+        angle = heading + side * CLAW_SPREAD
+        tx = claw[0] + CLAW_LEN * math.cos(angle)
+        ty = claw[1] + CLAW_LEN * math.sin(angle)
+        pygame.draw.line(surface, ARM_RGB, claw, (tx, ty), ARM_WIDTH // 2)
+    pygame.draw.circle(surface, ARM_JOINT_RGB, base, ARM_WIDTH)
+    pygame.draw.circle(surface, ARM_JOINT_RGB, elbow, ARM_WIDTH // 2 + 2)
 
 
 def surface_to_array(surface: pygame.Surface) -> np.ndarray:
@@ -58,10 +79,11 @@ def object_mask(obj: SceneObject, width: int, height: int) -> np.ndarray:
 # ----------------------------------------------------------------- rendering
 
 def render_id_map(scene: Scene) -> np.ndarray:
-    """HxW uint8 instance map in draw order: 0 table, BOX_ID box, else object id."""
+    """HxW uint8 instance map in draw order: 0 table, BOX_ID boxes, else object id."""
     surf = pygame.Surface((scene.width, scene.height))
     surf.fill((0, 0, 0))
-    draw_box(surf, scene.box, wall=(BOX_ID,) * 3, floor=(BOX_ID,) * 3)
+    for b in scene.boxes:
+        draw_box(surf, b, wall=(BOX_ID,) * 3, floor=(BOX_ID,) * 3)
     for o in sorted(scene.objects, key=lambda o: o.z):
         draw_object(surf, o, (o.id,) * 3)
     return np.ascontiguousarray(pygame.surfarray.array_red(surf).T)
@@ -84,7 +106,8 @@ def render(scene: Scene, clean: bool = False, return_id_map: bool = False):
     """Render the camera image. Same scene -> same image (noise is seeded)."""
     surf = pygame.Surface((scene.width, scene.height))
     surf.fill(TABLE_RGB)
-    draw_box(surf, scene.box)
+    for b in scene.boxes:
+        draw_box(surf, b)
     for o in sorted(scene.objects, key=lambda o: o.z):
         draw_object(surf, o)
     img = surface_to_array(surf)
