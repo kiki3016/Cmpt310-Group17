@@ -1,8 +1,8 @@
-"""Window showing a scene, highlights matches, plays arm steps"""
+"""Window showing a scene, sends commands through pipeline, plays arm steps"""
 import pygame
 
-from parser import CommandParser, ParsedCommand
-from sim import SceneConfig, SceneGenerator, SceneObject
+from pipeline import Pipeline, PipelineResult
+from sim import SceneConfig, SceneGenerator
 
 from .arm_runner import ArmRunner
 from .scene_view import SceneView
@@ -23,7 +23,7 @@ class CommandWindow:
     def __init__(self, seed: int | None = None, config: SceneConfig | None = None):
         pygame.init()
         self._generator = SceneGenerator(config, seed=seed)
-        self._parser = CommandParser()
+        self._pipeline = Pipeline.connected()
         self._font = pygame.font.Font(None, FONT_SIZE)
         self._status = ""
         self._task: ArmRunner | None = None
@@ -96,44 +96,44 @@ class CommandWindow:
         self._status = ""
 
     def _run_command(self, text: str):
-        command = self._parser.parse(text)
-        matches = self._find_matches(command)
+        result = self._pipeline.run(text, self._view.scene)
 
-        match_ids = [obj.id for obj in matches]
-        self._view.highlight(match_ids)
+        circles = []
+        for target in result.targets:
+            circles.append((target.x, target.y, target.size))
+        self._view.mark(circles)
 
-        self._status = self._describe(command, len(matches))
+        self._status = self._describe(result)
+
+        if result.steps:
+            self.run_arm(result.steps)
 
     def run_arm(self, steps: list[tuple]):
-        # arm module output plugs in here, see ArmRunner
+        # arm module steps, see ArmRunner
         self._task = ArmRunner(self._view, steps)
 
-    def _find_matches(self, command: ParsedCommand) -> list[SceneObject]:
-        # find(None, None) returns every object
-        if not self._has_target(command):
-            return []
-
-        return self._view.scene.find(command.colour, command.shape)
-
-    def _has_target(self, command: ParsedCommand) -> bool:
-        return command.colour is not None or command.shape is not None
-
-    def _describe(self, command: ParsedCommand, match_count: int) -> str:
-        if not self._has_target(command):
-            return "no colour or shape recognised"
-
+    def _describe(self, result: PipelineResult) -> str:
+        command = result.command
         words = []
+        if command.select_all:
+            words.append("all")
         if command.colour is not None:
             words.append(command.colour)
         if command.shape is not None:
             words.append(command.shape)
 
-        target = " ".join(words)
-        if command.destination is not None:
+        target = " ".join(words) or "nothing named"
+        if command.destination_side is not None:
+            target = f"{target} -> {command.destination_side} box"
+        elif command.destination is not None:
             target = f"{target} -> {command.destination}"
 
-        noun = "match" if match_count == 1 else "matches"
-        return f"{target}: {match_count} {noun}"
+        if result.problem is not None:
+            return f"{target}: {result.problem}"
+
+        count = len(result.targets)
+        noun = "target" if count == 1 else "targets"
+        return f"{target}: {count} {noun}"
 
     def _draw(self):
         self._view.draw(self._screen)
