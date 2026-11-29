@@ -67,7 +67,7 @@ class SceneConfig:
     box_wall: int = 8
     box_margin: int = 10
 
-    # Arm base, random spot, biased to middle
+    # Arm base, fixed at bottom center
     arm_keepout: int = 50            # clear radius round base
     arm_rest_bend: float = 2.4       # elbow bend at rest, rad, tucked
 

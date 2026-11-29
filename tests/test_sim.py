@@ -23,6 +23,22 @@ def test_same_seed_same_scene_and_image():
     assert np.array_equal(render(a), render(b))
 
 
+def test_arm_has_fixed_base_and_pose_in_generated_scenes():
+    cfg = SceneConfig()
+    scenes = [SceneGenerator(config=cfg).generate(seed=seed) for seed in (2, 5, 310)]
+    arms = [scene.arm for scene in scenes]
+
+    assert all(arm.center == (cfg.width / 2, cfg.height - cfg.arm_keepout) for arm in arms)
+    assert all(arm == arms[0] for arm in arms)
+    x, y = arms[0].claw_point()
+    assert 0 <= x < cfg.width and 0 <= y < cfg.height
+    assert arms[0].reach >= max(
+        math.hypot(cx - arms[0].x, cy - arms[0].y)
+        for cx, cy in ((0, 0), (cfg.width, 0), (0, cfg.height), (cfg.width, cfg.height))
+    )
+    assert scenes[0].objects != scenes[1].objects
+
+
 def test_round_trip_dict():
     s = SceneGenerator().generate(seed=7)
     s2 = Scene.from_dict(s.to_dict())

@@ -43,10 +43,32 @@ Design notes
 - `size` is the equal-area radius: all three shapes at the same size cover
   about the same number of pixels, so area does not give away the shape label.
 - Objects are kept off the box and out of a keep-out circle around the arm
-  base (bottom centre). Overlaps are deliberate (`overlap_prob`), but every
+  base (fixed at bottom centre). The arm starts in the same tucked pose in each
+  scene; its reach covers the table. Overlaps are deliberate (`overlap_prob`), but every
   object keeps at least `min_visible` (55%) of its area visible.
 - All knobs (counts, sizes, noise, lighting, overlap...) are in
   `SceneConfig` in `sim/config.py`.
+
+## Arm path planning
+
+The planner can calculate a route from the claw to a selected object using
+the generated scene's ground-truth positions:
+
+```python
+from arm.path_planning import plan_to_object
+from sim import SceneGenerator
+
+scene = SceneGenerator().generate(seed=2)
+target = scene.objects[0]
+path = plan_to_object(scene, target.id, cell_size=10)
+print(path if path is not None else "No route found")
+```
+
+The result is a list of pixel coordinates, or `None` if the planner cannot
+find a route. Grid cells touched by other objects' rendered pixels or boxes are blocked, so
+coarse cells can reject some possible routes. A claw outside the table also
+produces no route. This plans the claw's center only: it does not check the
+claw's size or arm links for collisions, move the arm, or place objects in boxes.
 
 ## Dataset
 
@@ -143,3 +165,16 @@ python scripts/view_scene.py --seed 310
 
 `space` new scene, `g` labels, `m` mask view, `c` clean render, `s` save a
 screenshot to `screenshots/`, `q` quit.
+
+To print claw routes for objects in the scene currently shown:
+
+```bash
+python scripts/view_scene.py --commands
+```
+
+Type a request such as `find the red circle` in the terminal and press Enter.
+The viewer prints a route for each matching object, or reports that no match or
+route was found. Press Space in the viewer to generate a new scene; later
+commands use that new scene. These routes use ground-truth scene data and do
+not move the arm or check collisions involving its links. The viewer shows the
+arm and retries with a finer grid if the first route search fails.

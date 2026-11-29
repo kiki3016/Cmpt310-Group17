@@ -35,7 +35,7 @@ def test_find_objects_one_per_separate_object():
 
 
 def test_overlapping_objects_merge():
-    s = SceneGenerator().generate(seed=18)  # two overlapping clusters
+    s = SceneGenerator().generate(seed=37)  # two overlapping clusters
     img, ids = render(s, return_id_map=True)
     r = detect(img)
     matches, missed = match_detections(r.objects, ids)

@@ -2,6 +2,8 @@
 
     python scripts/view_scene.py [--seed 310]
 
+Add --commands to enter object requests in the terminal.
+
 Keys:
     SPACE / N   new random scene
     G           toggle ground-truth overlay (visible bbox + label)
@@ -16,13 +18,16 @@ import argparse
 import colorsys
 import sys
 from pathlib import Path
+from threading import Event, Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 import pygame
 
-from sim import BOX_ID, SceneGenerator, array_to_surface, object_labels, render
+from arm.path_planning import plan_to_object
+from parser import CommandParser
+from sim import BOX_ID, Scene, SceneGenerator, array_to_surface, draw_arm, object_labels, render
 
 
 def mask_to_rgb(id_map: np.ndarray) -> np.ndarray:
@@ -36,9 +41,41 @@ def mask_to_rgb(id_map: np.ndarray) -> np.ndarray:
     return out
 
 
+def print_routes(scene: Scene, text: str, parser: CommandParser) -> None:
+    command = parser.parse(text)
+    if command.colour is None and command.shape is None:
+        print("Please include a colour or shape, for example: find the red circle", flush=True)
+        return
+    if command.destination is not None:
+        print("Box destinations are not supported yet; ask to find an object.", flush=True)
+        return
+
+    matches = scene.find(command.colour, command.shape)
+    if not matches:
+        print(f"No matching objects in scene {scene.seed}.", flush=True)
+        return
+
+    print(f"Scene {scene.seed}: {len(matches)} matching object(s).", flush=True)
+    for obj in matches:
+        print(f"Object {obj.id}: {obj.colour} {obj.shape} at {obj.center}", flush=True)
+        claw_x, claw_y = scene.arm.claw_point()
+        if not (0 <= claw_x < scene.width and 0 <= claw_y < scene.height):
+            print("  No route found: the claw starts outside the table.", flush=True)
+            continue
+        path = plan_to_object(scene, obj.id, cell_size=10)
+        if path is None:
+            print("  Trying a finer grid...", flush=True)
+            path = plan_to_object(scene, obj.id, cell_size=2)
+        if path is None:
+            print("  No route found (blocked, out of reach, or claw outside table).", flush=True)
+        else:
+            print(f"  Claw route (pixels): {path}", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--commands", action="store_true", help="enter object requests in the terminal")
     args = ap.parse_args()
 
     pygame.init()
@@ -48,10 +85,30 @@ def main() -> None:
     font = pygame.font.Font(None, 18)
     show_gt, show_mask, clean = True, False, False
     shots = Path("screenshots")
+    stop_input = Event()
+    command_event = pygame.event.custom_type()
+    parser = CommandParser()
+
+    def read_commands() -> None:
+        while not stop_input.is_set():
+            try:
+                text = input("Find object> ")
+            except EOFError:
+                print("Terminal input closed; scene viewer remains open.", flush=True)
+                return
+            if not stop_input.is_set():
+                pygame.event.post(pygame.event.Event(command_event, text=text))
+
+    if args.commands:
+        print("Type an object request in the terminal; use Space in the window for a new scene.",
+              flush=True)
+        Thread(target=read_commands, daemon=True).start()
 
     def redraw():
         img, id_map = render(scene, clean=clean, return_id_map=True)
         screen.blit(array_to_surface(mask_to_rgb(id_map) if show_mask else img), (0, 0))
+        if args.commands and not show_mask:
+            draw_arm(screen, scene.arm)
         if show_gt:
             for lab in object_labels(scene, id_map):
                 x, y, w, h = lab["bbox"]
@@ -72,6 +129,9 @@ def main() -> None:
         ev = pygame.event.wait()
         if ev.type == pygame.QUIT:
             break
+        if args.commands and ev.type == command_event:
+            print_routes(scene, ev.text, parser)
+            continue
         if ev.type != pygame.KEYDOWN:
             continue
         if ev.key in (pygame.K_q, pygame.K_ESCAPE):
@@ -90,6 +150,7 @@ def main() -> None:
             pygame.image.save(screen, str(path))
             print("saved", path)
         redraw()
+    stop_input.set()
     pygame.quit()
 
 

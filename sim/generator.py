@@ -30,7 +30,7 @@ class SceneGenerator:
         rng = np.random.default_rng(seed)
         cfg = self.config
 
-        arm = self._place_arm(rng)
+        arm = self._place_arm()
         boxes = self._place_boxes(rng, arm)
         lighting = self._sample_lighting(rng)
         n = int(rng.integers(cfg.min_objects, cfg.max_objects + 1))
@@ -59,18 +59,16 @@ class SceneGenerator:
 
     # ------------------------------------------------------------ pieces
 
-    def _place_arm(self, rng: np.random.Generator) -> Arm:
+    def _place_arm(self) -> Arm:
         cfg = self.config
-        k = cfg.arm_keepout
-        # triangular, peaks at middle
-        x = float(rng.triangular(k, cfg.width / 2, cfg.width - k))
-        y = float(rng.triangular(k, cfg.height / 2, cfg.height - k))
+        x = cfg.width / 2
+        y = cfg.height - cfg.arm_keepout
         # farthest corner sets reach
         corners = [(0, 0), (cfg.width, 0), (0, cfg.height), (cfg.width, cfg.height)]
         dists = [math.hypot(cx - x, cy - y) for cx, cy in corners]
         reach = max(dists)
-        # rest pose, random heading, elbow tucked
-        shoulder = float(rng.uniform(0, 2 * math.pi))
+        # Point the tucked claw toward the center of the table.
+        shoulder = -math.pi / 2 - cfg.arm_rest_bend / 2
         return Arm(x, y, reach, shoulder, cfg.arm_rest_bend)
 
     def _place_boxes(self, rng: np.random.Generator, arm: Arm) -> list[Box]:
