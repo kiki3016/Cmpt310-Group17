@@ -1,15 +1,12 @@
 import pytest
-from sim.config import SceneConfig
 from arm.awareness import RobotArm
-from sim.scene import SceneObject
-from sim.generator import SceneGenerator
+from sim.scene import Arm, SceneObject
 
 
 
 #Creating a delibrate test object at a known position
 def test_calculation_distance():
-    config = SceneConfig()
-    robot = RobotArm(config)
+    robot = RobotArm(Arm(320, 470, 250))
     obj = SceneObject(
     id=1,
     shape="circle",
@@ -23,8 +20,7 @@ def test_calculation_distance():
     assert distance == pytest.approx(100.0)
 
 def test_horizontal_distance():
-    config = SceneConfig()
-    robot = RobotArm(config)
+    robot = RobotArm(Arm(320, 470, 250))
 
     obj = SceneObject(
         id=2,
@@ -42,8 +38,7 @@ def test_horizontal_distance():
 
 
 def test_zero_distance():
-    config = SceneConfig()
-    robot = RobotArm(config)
+    robot = RobotArm(Arm(320, 470, 250))
 
     obj = SceneObject(
         id=3,
