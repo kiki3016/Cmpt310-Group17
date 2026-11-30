@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from detector.features import COLOUR_FEATURES, FEATURE_NAMES, SHAPE_FEATURES, extract_features
+from detector.features import COLOUR_FEATURES, FEATURE_NAMES, SHAPE_FEATURES, detections_mask, extract_features
 from detector.matching import STATUS_HELP, labels_for, match_detections
 from detector.segment import detect
 from sim import SceneConfig, SceneGenerator, render
@@ -58,6 +58,7 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
         scene = gen.generate()
         img, id_map = render(scene, return_id_map=True)
         result = detect(img)
+        fg = detections_mask(result.objects)
         matches, missed = match_detections(result.objects, id_map)
         split = "test" if split_rng.random() < test_frac else "train"
 
@@ -71,7 +72,7 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
             "box_found": result.box is not None,
         })
         for det, m in zip(result.objects, matches):
-            feats = extract_features(det, img, result.hsv)
+            feats = extract_features(det, img, result.hsv, fg=fg)
             samples.append({
                 "sample_id": len(samples),
                 "scene_id": scene_id,

@@ -1,0 +1,432 @@
+{
+ "dataset": "data/dataset.json",
+ "features_mode": "task",
+ "tasks": [
+  {
+   "task": "colour",
+   "features": [
+    "hue_cos",
+    "hue_sin",
+    "sat_mean",
+    "val_mean",
+    "chroma_r",
+    "chroma_g"
+   ],
+   "k": 3,
+   "cv": [
+    {
+     "k": 1,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 3,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 5,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 7,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 9,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 11,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 15,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 21,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    },
+    {
+     "k": 31,
+     "cv_macro_f1": 0.9995800116663425,
+     "cv_std": 0.0008399766673148344
+    }
+   ],
+   "n_train": 2346,
+   "n_test": 658,
+   "ours": {
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "per_class": {
+     "blue": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 94
+     },
+     "green": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 131
+     },
+     "orange": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 113
+     },
+     "purple": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 112
+     },
+     "red": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 91
+     },
+     "yellow": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 117
+     }
+    },
+    "labels": [
+     "blue",
+     "green",
+     "orange",
+     "purple",
+     "red",
+     "yellow"
+    ],
+    "confusion_matrix": [
+     [
+      94,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      131,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      113,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      112,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      91,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      117
+     ]
+    ],
+    "seconds": 0.02907712501473725
+   },
+   "sklearn": {
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "per_class": {
+     "blue": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 94
+     },
+     "green": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 131
+     },
+     "orange": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 113
+     },
+     "purple": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 112
+     },
+     "red": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 91
+     },
+     "yellow": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 117
+     }
+    },
+    "labels": [
+     "blue",
+     "green",
+     "orange",
+     "purple",
+     "red",
+     "yellow"
+    ],
+    "confusion_matrix": [
+     [
+      94,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      131,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      113,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      112,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      91,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      117
+     ]
+    ],
+    "seconds": 0.022260374971665442
+   },
+   "agreement": 1.0,
+   "mistakes": []
+  },
+  {
+   "task": "shape",
+   "features": [
+    "min_corner_angle",
+    "straight_frac",
+    "circle_fit_err"
+   ],
+   "k": 31,
+   "cv": [
+    {
+     "k": 1,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 3,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 5,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 7,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 9,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 11,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 15,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 21,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    },
+    {
+     "k": 31,
+     "cv_macro_f1": 1.0,
+     "cv_std": 0.0
+    }
+   ],
+   "n_train": 2346,
+   "n_test": 658,
+   "ours": {
+    "accuracy": 0.9984802431610942,
+    "macro_f1": 0.9984913259776942,
+    "per_class": {
+     "circle": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 216
+     },
+     "square": {
+      "precision": 0.9955555555555555,
+      "recall": 1.0,
+      "f1": 0.9977728285077951,
+      "support": 224
+     },
+     "triangle": {
+      "precision": 1.0,
+      "recall": 0.9954128440366973,
+      "f1": 0.9977011494252873,
+      "support": 218
+     }
+    },
+    "labels": [
+     "circle",
+     "square",
+     "triangle"
+    ],
+    "confusion_matrix": [
+     [
+      216,
+      0,
+      0
+     ],
+     [
+      0,
+      224,
+      0
+     ],
+     [
+      0,
+      1,
+      217
+     ]
+    ],
+    "seconds": 0.013851375028025359
+   },
+   "sklearn": {
+    "accuracy": 0.9984802431610942,
+    "macro_f1": 0.9984913259776942,
+    "per_class": {
+     "circle": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 216
+     },
+     "square": {
+      "precision": 0.9955555555555555,
+      "recall": 1.0,
+      "f1": 0.9977728285077951,
+      "support": 224
+     },
+     "triangle": {
+      "precision": 1.0,
+      "recall": 0.9954128440366973,
+      "f1": 0.9977011494252873,
+      "support": 218
+     }
+    },
+    "labels": [
+     "circle",
+     "square",
+     "triangle"
+    ],
+    "confusion_matrix": [
+     [
+      216,
+      0,
+      0
+     ],
+     [
+      0,
+      224,
+      0
+     ],
+     [
+      0,
+      1,
+      217
+     ]
+    ],
+    "seconds": 0.029833999986294657
+   },
+   "agreement": 1.0,
+   "mistakes": [
+    {
+     "sample_id": 3481,
+     "scene_id": 753,
+     "true": "triangle",
+     "pred": "square"
+    }
+   ]
+  }
+ ]
+}
