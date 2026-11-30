@@ -28,14 +28,14 @@ def test_clean_mask_removes_specks_and_fills_holes():
 
 
 def test_find_objects_one_per_separate_object():
-    s = SceneGenerator().generate(seed=4)   # 6 objects, none overlapping
+    s = SceneGenerator().generate(seed=0)   # 9 objects, none overlapping (pipeline generator)
     r = detect(render(s))
     assert len(r.objects) == len(s.objects)
     assert [d.id for d in r.objects] == list(range(1, len(r.objects) + 1))
 
 
 def test_overlapping_objects_merge():
-    s = SceneGenerator().generate(seed=18)  # two overlapping clusters
+    s = SceneGenerator().generate(seed=3)   # 6 objects, two overlapping pairs (pipeline generator)
     img, ids = render(s, return_id_map=True)
     r = detect(img)
     matches, missed = match_detections(r.objects, ids)

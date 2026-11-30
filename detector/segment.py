@@ -3,11 +3,12 @@ Segmentation: colour thresholding + contours (baseline), or K-means (milestone 2
 
 Input:  an RGB image (HxWx3 uint8), exactly what sim.render(scene) returns.
         It never sees the Scene object.
-Output: a list of detected objects plus the box.
+Output: a list of detected objects plus every box (scenes have 1-3).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Sequence, Union
 
 import cv2
 import numpy as np
@@ -46,60 +47,95 @@ class BoxDetection:
     center: tuple[float, float]       # where the arm should drop things
     contour: np.ndarray               # outline from cv2.findContours
     mask: np.ndarray                  # HxW bool: area to ignore when finding objects
+    side: str = ""                    # table edge it sits on: "top" | "bottom" | "left" | "right"
 
 
-def find_box(
+def _box_side(bbox: tuple[int, int, int, int], shape: tuple[int, int]) -> str:
+    """Which image edge the box is closest to (boxes sit on a table edge)."""
+    x, y, w, h = bbox
+    H, W = shape
+    gaps = {"left": x, "top": y, "right": W - (x + w), "bottom": H - (y + h)}
+    return min(gaps, key=gaps.get)
+
+
+def find_boxes(
     hsv: np.ndarray,
     s_thresh: float = 0.25,
     min_area: float = 8000,
     grow: int = 4,
-) -> BoxDetection | None:
-    """Find the target box in a preprocessed (HSV) image.
+) -> list[BoxDetection]:
+    """Find every target box in a preprocessed (HSV) image, largest first.
 
     1. Mark every pixel more saturated than ``s_thresh`` (0-1). After the
        blur the table stays below ~0.27, while the box floor (~0.37) and wall
        (~0.51) are above, so this catches the whole box plus the objects.
     2. Trace the outer outline of each blob.
-    3. The box is the largest blob that is big (objects are at most ~2,800 px,
-       the box at least 10,000 px) and simplifies to four corners.
-    4. Fill that outline and grow it by ``grow`` px to cover the blurred edge.
+    3. A box is any blob that is big (objects are at most ~2,800 px, a box
+       at least 10,000 px) and simplifies to four corners.
+    4. Fill each outline and grow it by ``grow`` px to cover the blurred edge.
+    5. Label each box with the image edge it is closest to.
 
-    Returns None if nothing box-like is found.
+    The arm is grey (low saturation), so it never shows up here.
+    Returns an empty list if nothing box-like is found.
     """
     fg = (hsv[..., 1] > s_thresh * 255).astype(np.uint8) * 255
     contours, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
-    best, best_area = None, 0.0
+    found = []
     for c in contours:
         area = cv2.contourArea(c)
-        if area < min_area or area <= best_area:
+        if area < min_area:
             continue
         corners = cv2.approxPolyDP(c, 0.02 * cv2.arcLength(c, True), True)
         if len(corners) != 4:
             continue
-        best, best_area = c, area
-    if best is None:
-        return None
+        found.append((area, c))
+    found.sort(key=lambda t: -t[0])
 
-    x, y, w, h = cv2.boundingRect(best)
-    mask = np.zeros(fg.shape, np.uint8)
-    cv2.drawContours(mask, [best], -1, 255, thickness=cv2.FILLED)
-    if grow > 0:
-        k = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * grow + 1, 2 * grow + 1))
-        mask = cv2.dilate(mask, k)
-    return BoxDetection(
-        bbox=(x, y, w, h),
-        center=(x + w / 2, y + h / 2),
-        contour=best,
-        mask=mask > 0,
-    )
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * grow + 1, 2 * grow + 1)) if grow > 0 else None
+    boxes = []
+    for _, c in found:
+        x, y, w, h = cv2.boundingRect(c)
+        mask = np.zeros(fg.shape, np.uint8)
+        cv2.drawContours(mask, [c], -1, 255, thickness=cv2.FILLED)
+        if k is not None:
+            mask = cv2.dilate(mask, k)
+        boxes.append(BoxDetection(
+            bbox=(x, y, w, h),
+            center=(x + w / 2, y + h / 2),
+            contour=c,
+            mask=mask > 0,
+            side=_box_side((x, y, w, h), fg.shape),
+        ))
+    return boxes
+
+
+def find_box(hsv: np.ndarray, **kwargs) -> BoxDetection | None:
+    """The largest box only (kept for old callers; prefer find_boxes)."""
+    boxes = find_boxes(hsv, **kwargs)
+    return boxes[0] if boxes else None
+
+
+Boxes = Union[BoxDetection, Sequence[BoxDetection], None]
+
+
+def boxes_mask(boxes: Boxes, shape: tuple[int, int]) -> np.ndarray:
+    """HxW bool: True inside any of the given boxes. Accepts one box, a list, or None."""
+    out = np.zeros(shape, bool)
+    if boxes is None:
+        return out
+    if isinstance(boxes, BoxDetection):
+        boxes = [boxes]
+    for b in boxes:
+        out |= b.mask
+    return out
 
 
 # --------------------------------------------------------------- threshold_objects
 
 def threshold_objects(
     hsv: np.ndarray,
-    box: BoxDetection | None = None,
+    box: Boxes = None,
     s_thresh: float = 0.37,
 ) -> np.ndarray:
     """Mark object pixels: saturated, and not inside the box area.
@@ -113,8 +149,7 @@ def threshold_objects(
     yet; small specks and holes are handled by the next step.
     """
     mask = (hsv[..., 1] > s_thresh * 255).astype(np.uint8) * 255
-    if box is not None:
-        mask[box.mask] = 0
+    mask[boxes_mask(box, mask.shape)] = 0
     return mask
 
 
@@ -195,7 +230,7 @@ def find_objects(mask: np.ndarray, min_area: float = 150) -> list[Detection]:
 
 def kmeans_foreground(
     hsv: np.ndarray,
-    box: BoxDetection | None = None,
+    box: Boxes = None,
     sample: int = 20000,
     seed: int = 0,
 ) -> tuple[np.ndarray, float]:
@@ -204,7 +239,7 @@ def kmeans_foreground(
     Returns (uint8 mask 0/255, the saturation cut that was used).
     """
     s = hsv[..., 1].astype(np.float64) / 255.0
-    valid = ~box.mask if box is not None else np.ones(s.shape, bool)
+    valid = ~boxes_mask(box, s.shape)
     vals = s[valid]
     rng = np.random.default_rng(seed)
     if len(vals) > sample:  # a sample is enough to place 2 centres
@@ -294,9 +329,10 @@ def kmeans_objects(
 @dataclass
 class DetectionResult:
     objects: list[Detection]
-    box: BoxDetection | None
+    box: BoxDetection | None     # largest box (old callers)
     hsv: np.ndarray              # blurred HSV image, reused by feature extraction
     mask: np.ndarray             # cleaned object mask (HxW uint8)
+    boxes: list[BoxDetection] = field(default_factory=list)  # every box, largest first
 
 
 def detect(
@@ -306,21 +342,22 @@ def detect(
     min_area: float = 150,
     method: str = "threshold",
 ) -> DetectionResult:
-    """Image in, list of objects (+ box) out.
+    """Image in, list of objects (+ boxes) out.
 
     method: "threshold" (baseline) or "kmeans" (K-means foreground + colour split).
     """
     if method not in ("threshold", "kmeans"):
         raise ValueError(f"unknown method {method!r}")
     hsv = preprocess(image_rgb)                          # step 1
-    box = find_box(hsv, s_thresh=box_thresh)             # step 2
+    boxes = find_boxes(hsv, s_thresh=box_thresh)         # step 2
     if method == "threshold":
-        raw = threshold_objects(hsv, box, s_thresh=obj_thresh)  # step 3
+        raw = threshold_objects(hsv, boxes, s_thresh=obj_thresh)  # step 3
     else:
-        raw, _ = kmeans_foreground(hsv, box)
+        raw, _ = kmeans_foreground(hsv, boxes)
     mask = clean_mask(raw)                               # step 4
     if method == "threshold":
         objects = find_objects(mask, min_area=min_area)  # step 5
     else:
         objects = kmeans_objects(hsv, mask, min_area=min_area)
-    return DetectionResult(objects=objects, box=box, hsv=hsv, mask=mask)
+    return DetectionResult(objects=objects, box=boxes[0] if boxes else None,
+                           hsv=hsv, mask=mask, boxes=boxes)
