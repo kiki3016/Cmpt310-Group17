@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from build_dataset import build, load_dataset
-from detector.features import FEATURE_NAMES, extract_features
+from detector.features import FEATURE_NAMES, detections_mask, extract_features
 from detector.matching import match_detections
 from detector.segment import clean_mask, detect, find_objects
 from sim import SceneGenerator, render
@@ -28,14 +28,14 @@ def test_clean_mask_removes_specks_and_fills_holes():
 
 
 def test_find_objects_one_per_separate_object():
-    s = SceneGenerator().generate(seed=4)   # 6 objects, none overlapping
+    s = SceneGenerator().generate(seed=0)   # 9 objects, none overlapping (pipeline generator)
     r = detect(render(s))
     assert len(r.objects) == len(s.objects)
     assert [d.id for d in r.objects] == list(range(1, len(r.objects) + 1))
 
 
 def test_overlapping_objects_merge():
-    s = SceneGenerator().generate(seed=18)  # two overlapping clusters
+    s = SceneGenerator().generate(seed=3)   # 6 objects, two overlapping pairs (pipeline generator)
     img, ids = render(s, return_id_map=True)
     r = detect(img)
     matches, missed = match_detections(r.objects, ids)
@@ -70,6 +70,23 @@ def test_shape_features_separate_shapes():
     assert ci["circle_fill"] > sq["circle_fill"] > tri["circle_fill"]
     assert sq["rect_fill"] > 0.95 and tri["triangle_fill"] > 0.95
     assert set(sq) == set(FEATURE_NAMES)
+
+
+def test_free_edge_features_with_occlusion():
+    """Red square with a blue circle covering one corner: the free outline
+    still shows the square's 90-degree corners, and the circle still fits a circle."""
+    img = np.full((200, 200, 3), 190, np.uint8)
+    cv2.rectangle(img, (60, 60), (130, 130), (205, 45, 45), -1)
+    cv2.circle(img, (135, 135), 28, (45, 85, 205), -1)
+    r = detect(img, method="kmeans")
+    assert len(r.objects) == 2
+    fg = detections_mask(r.objects)
+    feats = [extract_features(d, img, r.hsv, fg=fg) for d in r.objects]
+    sq, ci = sorted(feats, key=lambda f: f["hue_cos"], reverse=True)  # red first
+    assert sq["free_frac"] < 0.95 and ci["free_frac"] < 0.95
+    assert 80 < sq["min_corner_angle"] < 100
+    assert sq["circle_fit_err"] > 0.06 and sq["straight_frac"] > 0.6
+    assert ci["circle_fit_err"] < 0.04 and ci["straight_frac"] < 0.2
 
 
 def test_red_hue_wraps():
