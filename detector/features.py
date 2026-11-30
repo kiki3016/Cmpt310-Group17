@@ -38,9 +38,10 @@ FREE_EDGE_FEATURES = [
     "circle_fit_err",    # RMS distance to best-fit circle / radius: circle ~0.01, square ~0.11, triangle ~0.22
 ]
 FEATURE_NAMES = COLOUR_FEATURES + OUTLINE_FEATURES + FREE_EDGE_FEATURES
-# Features the shape KNN uses. Picked by experiment on partly hidden objects:
-# these 3 alone beat adding the outline features (which break under occlusion).
-SHAPE_FEATURES = ["min_corner_angle", "straight_frac", "circle_fit_err"]
+# Features the shape KNN uses: all 12, picked by grouped CV on the K-means
+# dataset (which has partly hidden objects in training). Trained on whole
+# objects only, the 3 free-edge shape features alone did better.
+SHAPE_FEATURES = OUTLINE_FEATURES + FREE_EDGE_FEATURES
 
 
 def _interior(mask: np.ndarray, px: int = 2) -> np.ndarray:
