@@ -40,10 +40,11 @@ import numpy as np
 
 from build_dataset import load_dataset
 from classifier import KNNClassifier
-from detector.features import COLOUR_FEATURES, FEATURE_NAMES, SHAPE_FEATURES, extract_features, feature_vector
+from detector.features import (COLOUR_FEATURES, FEATURE_NAMES, SHAPE_FEATURES, detections_mask,
+                               extract_features, feature_vector)
 from detector.matching import match_detections
 from detector.segment import Detection, detect
-from sim import SceneConfig, SceneGenerator, render
+from sim import BOX_ID, SceneConfig, SceneGenerator, render
 from sim.render import object_mask
 from train_knn import choose_k
 
@@ -96,8 +97,8 @@ def oracle_detection(visible: np.ndarray) -> Detection | None:
                      area=float(cv2.contourArea(c)), mask=filled > 0)
 
 
-def classify(models, det, img, hsv) -> dict:
-    v = feature_vector(extract_features(det, img, hsv))[None, :]
+def classify(models, det, img, hsv, fg=None) -> dict:
+    v = feature_vector(extract_features(det, img, hsv, fg=fg))[None, :]
     p = {}
     for task, (knn, idx, _) in models.items():
         proba = knn.predict_proba(v[:, idx])[0]
@@ -116,7 +117,9 @@ def evaluate_scenes(models, n_scenes: int, seed: int, cfg: SceneConfig, method: 
         matches, missed = match_detections(result.objects, id_map)
 
         # classify every blob once
-        preds = [classify(models, det, img, result.hsv) for det in result.objects]
+        fg = detections_mask(result.objects)
+        preds = [classify(models, det, img, result.hsv, fg) for det in result.objects]
+        true_fg = (id_map > 0) & (id_map < BOX_ID)  # oracle uses the true object pixels
 
         # which blob holds each true object
         blob_of = {}
@@ -140,7 +143,7 @@ def evaluate_scenes(models, n_scenes: int, seed: int, cfg: SceneConfig, method: 
             colour_ok = pred.get("colour") == o.colour
             shape_ok = pred.get("shape") == o.shape
             od = oracle_detection(id_map == o.id)
-            op = classify(models, od, img, result.hsv) if od is not None else {}
+            op = classify(models, od, img, result.hsv, true_fg) if od is not None else {}
             objects.append({
                 "scene": s, "object_id": o.id, "colour": o.colour, "shape": o.shape,
                 "visible_frac": round(vf, 4),
