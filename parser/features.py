@@ -2,6 +2,7 @@
 
 START = "<s>"
 END = "</s>"
+UNKNOWN = "<unk>"
 CONTEXT_WINDOW = 2
 AFFIX_LENGTHS = (2, 3)
 
@@ -69,23 +70,14 @@ class FeatureExtractor:
 
 class FeatureIndexer:
 
-    def __init__(self, extractor: FeatureExtractor, training_tokens: list[list[str]]):
-        """Built once from training data only, never grows afterwards"""
+    def __init__(self, extractor: FeatureExtractor, names: list[str]):
+        """Feature id = position in names, never grows afterwards"""
         self._extractor = extractor
+        self._names = names
         self._ids: dict[str, int] = {}
-        self._names: list[str] = []
 
-        for tokens in training_tokens:
-            self._add_sentence(tokens)
-
-    def _add_sentence(self, tokens: list[str]):
-        for position in range(len(tokens)):
-            features = self._extractor.features(tokens, position)
-
-            for feature in features:
-                if feature not in self._ids:
-                    self._ids[feature] = len(self._ids)
-                    self._names.append(feature)
+        for feature_id, name in enumerate(names):
+            self._ids[name] = feature_id
 
     def __len__(self) -> int:
         return len(self._ids)

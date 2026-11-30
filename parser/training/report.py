@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..features import FeatureExtractor
 from .dataset import LABELS, TEST_SPLITS, TRAIN, LabelledCommand
 from .evaluation import ENTITY_LABELS
-from .features import FeatureExtractor
 
 SLOT_NAMES = ("colour", "shape", "destination")
 TOP_WEIGHT_COUNT = 6

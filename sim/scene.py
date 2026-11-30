@@ -75,7 +75,7 @@ class Box:
     y: float
     w: float
     h: float
-    side: str          # which table edge it sits on: "top" | "left" | "right"
+    side: str          # which table edge it sits on: "top" | "bottom" | "left" | "right"
     wall: int = 8
 
     @property
@@ -93,6 +93,58 @@ class Box:
         dx = max(self.x - px, 0.0, px - (self.x + self.w))
         dy = max(self.y - py, 0.0, py - (self.y + self.h))
         return math.hypot(dx, dy)
+
+    def overlaps(self, other: "Box", pad: float = 0.0) -> bool:
+        # rects closer than pad
+        apart_x = self.x + self.w + pad <= other.x or other.x + other.w + pad <= self.x
+        apart_y = self.y + self.h + pad <= other.y or other.y + other.h + pad <= self.y
+        return not (apart_x or apart_y)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Arm:
+    x: float           # base centre, pixels
+    y: float
+    reach: float       # max extension, covers whole table
+    # radians, screen coords so +angle turns clockwise
+    shoulder: float = 0.0    # upper arm, from +x
+    elbow: float = 0.0       # forearm, relative to upper arm, 0 = straight
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return (self.x, self.y)
+
+    @property
+    def arm_base(self) -> tuple[float, float]:
+        # RobotArm(scene.arm) reads this
+        return (self.x, self.y)
+
+    @property
+    def upper(self) -> float:
+        # equal links, claw reaches 0..reach
+        return self.reach / 2
+
+    @property
+    def fore(self) -> float:
+        return self.reach / 2
+
+    def elbow_point(self) -> tuple[float, float]:
+        ex = self.x + self.upper * math.cos(self.shoulder)
+        ey = self.y + self.upper * math.sin(self.shoulder)
+        return (ex, ey)
+
+    def claw_point(self) -> tuple[float, float]:
+        ex, ey = self.elbow_point()
+        heading = self.shoulder + self.elbow
+        cx = ex + self.fore * math.cos(heading)
+        cy = ey + self.fore * math.sin(heading)
+        return (cx, cy)
+
+    def distance_to(self, px: float, py: float) -> float:
+        return math.hypot(px - self.x, py - self.y)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -117,12 +169,47 @@ class Scene:
     width: int
     height: int
     seed: int
-    box: Box
+    boxes: list[Box]
+    arm: Arm
     objects: list[SceneObject] = field(default_factory=list)
     lighting: Lighting = field(default_factory=Lighting)
     noise_std: float = 0.0
     noise_seed: int = 0
     table_grain: float = 0.0
+    # held by claw, off table, not rendered
+    carried: SceneObject | None = None
+
+    def grab(self) -> SceneObject | None:
+        """Topmost object under claw, None if claw full or nothing there"""
+        if self.carried is not None:
+            return None
+
+        cx, cy = self.arm.claw_point()
+        under = []
+        for o in self.objects:
+            if math.hypot(o.x - cx, o.y - cy) <= o.size:
+                under.append(o)
+
+        if not under:
+            return None
+
+        obj = max(under, key=lambda o: o.z)
+        self.objects.remove(obj)
+        self.carried = obj
+        return obj
+
+    def release(self) -> SceneObject | None:
+        """Drops held object at claw, lands on top"""
+        obj = self.carried
+        if obj is None:
+            return None
+
+        obj.x, obj.y = self.arm.claw_point()
+        heights = [o.z for o in self.objects]
+        obj.z = max(heights, default=0) + 1
+        self.objects.append(obj)
+        self.carried = None
+        return obj
 
     def get(self, obj_id: int) -> SceneObject:
         for o in self.objects:
@@ -137,14 +224,16 @@ class Scene:
                 and (shape is None or o.shape == shape)]
 
     def objects_in_box(self) -> list[SceneObject]:
-        return [o for o in self.objects if self.box.contains(o.x, o.y)]
+        # in any box
+        return [o for o in self.objects if any(b.contains(o.x, o.y) for b in self.boxes)]
 
     def to_dict(self) -> dict:
         return {
             "width": self.width,
             "height": self.height,
             "seed": self.seed,
-            "box": self.box.to_dict(),
+            "boxes": [b.to_dict() for b in self.boxes],
+            "arm": self.arm.to_dict(),
             "objects": [o.to_dict() for o in self.objects],
             "lighting": self.lighting.to_dict(),
             "noise_std": self.noise_std,
@@ -158,7 +247,8 @@ class Scene:
             width=d["width"],
             height=d["height"],
             seed=d["seed"],
-            box=Box(**d["box"]),
+            boxes=[Box(**b) for b in d["boxes"]],
+            arm=Arm(**d["arm"]),
             objects=[SceneObject.from_dict(o) for o in d["objects"]],
             lighting=Lighting(**d["lighting"]),
             noise_std=d["noise_std"],
