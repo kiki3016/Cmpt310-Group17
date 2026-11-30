@@ -1,9 +1,9 @@
 """
-Baseline segmentation: colour thresholding + contour detection (OpenCV).
+Segmentation: colour thresholding + contours (baseline), or K-means (milestone 2).
 
 Input:  an RGB image (HxWx3 uint8), exactly what sim.render(scene) returns.
         It never sees the Scene object.
-Output: (built up step by step) a list of detected objects plus the box.
+Output: a list of detected objects plus the box.
 """
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+
+from .kmeans import KMeans
 
 
 def preprocess(image_rgb: np.ndarray, blur: str = "median", ksize: int = 5) -> np.ndarray:
@@ -189,6 +191,104 @@ def find_objects(mask: np.ndarray, min_area: float = 150) -> list[Detection]:
     return out
 
 
+# --------------------------------------------------------------- K-means segmentation
+
+def kmeans_foreground(
+    hsv: np.ndarray,
+    box: BoxDetection | None = None,
+    sample: int = 20000,
+    seed: int = 0,
+) -> tuple[np.ndarray, float]:
+    """Table vs objects with K-means (k=2) on saturation, instead of a fixed cutoff.
+
+    Returns (uint8 mask 0/255, the saturation cut that was used).
+    """
+    s = hsv[..., 1].astype(np.float64) / 255.0
+    valid = ~box.mask if box is not None else np.ones(s.shape, bool)
+    vals = s[valid]
+    rng = np.random.default_rng(seed)
+    if len(vals) > sample:  # a sample is enough to place 2 centres
+        vals = rng.choice(vals, sample, replace=False)
+    km = KMeans(k=2, seed=seed).fit(vals)
+    cut = float(km.centres_.mean())  # halfway between table and object centres
+    return ((s > cut) & valid).astype(np.uint8) * 255, cut
+
+
+def hue_points(hsv: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Hue of each masked pixel as a point on the unit circle (hue wraps at red).
+
+    Saturation and brightness are left out, so blurred edges and uneven
+    lighting don't look like a different colour.
+    """
+    h = hsv[..., 0][mask].astype(np.float64) * (np.pi / 90.0)  # 0-179 -> radians
+    return np.stack([np.cos(h), np.sin(h)], axis=1)
+
+
+def bisect_colours(
+    X: np.ndarray,
+    min_dist: float = 0.25,
+    min_pixels: int = 150,
+    max_depth: int = 3,
+    sample: int = 3000,
+    seed: int = 0,
+) -> np.ndarray:
+    """Bisecting K-means: split in two (k=2), keep the split only if the centres
+    are >= min_dist apart (0.25 ~ 14 degrees of hue), then retry each half.
+    This finds the number of colours per blob. Returns a cluster label per point.
+    """
+    rng = np.random.default_rng(seed)
+    leaves, queue = [], [(np.arange(len(X)), 0)]
+    while queue:
+        idx, depth = queue.pop()
+        if depth < max_depth and len(idx) >= 2 * min_pixels:
+            fit_idx = idx if len(idx) <= sample else rng.choice(idx, sample, replace=False)
+            km = KMeans(k=2, n_init=2, seed=seed).fit(X[fit_idx])
+            if np.linalg.norm(km.centres_[0] - km.centres_[1]) >= min_dist:
+                lab = km.predict(X[idx])
+                if min((lab == 0).sum(), (lab == 1).sum()) >= min_pixels:
+                    queue += [(idx[lab == 0], depth + 1), (idx[lab == 1], depth + 1)]
+                    continue
+        leaves.append(idx)
+    labels = np.empty(len(X), dtype=int)
+    for i, idx in enumerate(leaves):
+        labels[idx] = i
+    return labels
+
+
+def kmeans_objects(
+    hsv: np.ndarray,
+    mask: np.ndarray,
+    min_area: float = 150,
+    min_dist: float = 0.25,
+    seed: int = 0,
+) -> list[Detection]:
+    """Split each foreground blob by colour; one Detection per piece.
+
+    Different-colour overlaps come apart; same-colour overlaps stay one blob.
+    """
+    n, blob_ids = cv2.connectedComponents((mask > 0).astype(np.uint8))
+    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    out: list[Detection] = []
+    for b in range(1, n):
+        blob = blob_ids == b
+        if blob.sum() < min_area:
+            continue
+        labels = bisect_colours(hue_points(hsv, blob), min_dist=min_dist, seed=seed)
+        if labels.max() == 0:  # one colour: keep the blob whole
+            out += find_objects(blob.astype(np.uint8) * 255, min_area)
+            continue
+        ys, xs = np.nonzero(blob)
+        for c in range(labels.max() + 1):
+            part = np.zeros(mask.shape, np.uint8)
+            part[ys[labels == c], xs[labels == c]] = 255
+            part = cv2.morphologyEx(part, cv2.MORPH_OPEN, k_open)  # drop thin edge fringes
+            out += find_objects(part, min_area)
+    out.sort(key=lambda d: (round(d.centroid[1]), round(d.centroid[0])))
+    for i, d in enumerate(out, start=1):
+        d.id = i
+    return out
+
+
 # --------------------------------------------------------------- detect (all steps)
 
 @dataclass
@@ -204,11 +304,23 @@ def detect(
     box_thresh: float = 0.25,
     obj_thresh: float = 0.37,
     min_area: float = 150,
+    method: str = "threshold",
 ) -> DetectionResult:
-    """Run the whole baseline: image in, list of objects (+ box) out."""
+    """Image in, list of objects (+ box) out.
+
+    method: "threshold" (baseline) or "kmeans" (K-means foreground + colour split).
+    """
+    if method not in ("threshold", "kmeans"):
+        raise ValueError(f"unknown method {method!r}")
     hsv = preprocess(image_rgb)                          # step 1
     box = find_box(hsv, s_thresh=box_thresh)             # step 2
-    raw = threshold_objects(hsv, box, s_thresh=obj_thresh)  # step 3
+    if method == "threshold":
+        raw = threshold_objects(hsv, box, s_thresh=obj_thresh)  # step 3
+    else:
+        raw, _ = kmeans_foreground(hsv, box)
     mask = clean_mask(raw)                               # step 4
-    objects = find_objects(mask, min_area=min_area)      # step 5
+    if method == "threshold":
+        objects = find_objects(mask, min_area=min_area)  # step 5
+    else:
+        objects = kmeans_objects(hsv, mask, min_area=min_area)
     return DetectionResult(objects=objects, box=box, hsv=hsv, mask=mask)
