@@ -1,1 +1,5 @@
-# Nothing needed here for now
+"""Arm controller package."""
+
+from .controller import ArmController
+
+__all__ = ["ArmController"]
