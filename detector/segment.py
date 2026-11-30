@@ -48,14 +48,44 @@ class BoxDetection:
     contour: np.ndarray               # outline from cv2.findContours
     mask: np.ndarray                  # HxW bool: area to ignore when finding objects
     side: str = ""                    # table edge it sits on: "top" | "bottom" | "left" | "right"
+    sides: tuple[str, ...] = ()       # every edge it touches (2 if it sits in a corner)
 
 
-def _box_side(bbox: tuple[int, int, int, int], shape: tuple[int, int]) -> str:
-    """Which image edge the box is closest to (boxes sit on a table edge)."""
+SIDES = ("left", "top", "right", "bottom")
+
+
+def _edge_gaps(bbox: tuple[int, int, int, int], shape: tuple[int, int]) -> dict[str, float]:
     x, y, w, h = bbox
     H, W = shape
-    gaps = {"left": x, "top": y, "right": W - (x + w), "bottom": H - (y + h)}
-    return min(gaps, key=gaps.get)
+    return {"left": x, "top": y, "right": W - (x + w), "bottom": H - (y + h)}
+
+
+def _assign_sides(gaps: list[dict[str, float]], tol: float = 3.0) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Pick one side per box.
+
+    A box touches an edge if that gap is within ``tol`` px of its smallest gap
+    (boxes sit a fixed margin from their edge, so a corner box touches two).
+    The sim puts at most one box per side, so when a box is ambiguous we pick
+    the side no other box needs; among equal choices, the smallest total gap.
+    """
+    touching = [tuple(sd for sd in SIDES if g[sd] <= min(g.values()) + tol) for g in gaps]
+    best, best_cost = None, None
+
+    def search(i: int, used: set[str], picked: list[str]) -> None:
+        nonlocal best, best_cost
+        if i == len(gaps):
+            cost = sum(gaps[j][sd] for j, sd in enumerate(picked))
+            if best_cost is None or cost < best_cost:
+                best, best_cost = list(picked), cost
+            return
+        for sd in touching[i]:
+            if sd not in used:
+                search(i + 1, used | {sd}, picked + [sd])
+
+    search(0, set(), [])
+    if best is None:  # more boxes than free sides: fall back to each box's closest edge
+        best = [min(g, key=g.get) for g in gaps]
+    return best, touching
 
 
 def find_boxes(
@@ -73,7 +103,8 @@ def find_boxes(
     3. A box is any blob that is big (objects are at most ~2,800 px, a box
        at least 10,000 px) and simplifies to four corners.
     4. Fill each outline and grow it by ``grow`` px to cover the blurred edge.
-    5. Label each box with the image edge it is closest to.
+    5. Label each box with the edge it sits on (see _assign_sides; a box in a
+       corner touches two edges and lists both in ``sides``).
 
     The arm is grey (low saturation), so it never shows up here.
     Returns an empty list if nothing box-like is found.
@@ -94,7 +125,9 @@ def find_boxes(
 
     k = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * grow + 1, 2 * grow + 1)) if grow > 0 else None
     boxes = []
-    for _, c in found:
+    rects = [cv2.boundingRect(c) for _, c in found]
+    sides, touching = _assign_sides([_edge_gaps(r, fg.shape) for r in rects])
+    for (_, c), side, near in zip(found, sides, touching):
         x, y, w, h = cv2.boundingRect(c)
         mask = np.zeros(fg.shape, np.uint8)
         cv2.drawContours(mask, [c], -1, 255, thickness=cv2.FILLED)
@@ -105,7 +138,8 @@ def find_boxes(
             center=(x + w / 2, y + h / 2),
             contour=c,
             mask=mask > 0,
-            side=_box_side((x, y, w, h), fg.shape),
+            side=side,
+            sides=near,
         ))
     return boxes
 

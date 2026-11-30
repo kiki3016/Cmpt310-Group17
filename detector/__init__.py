@@ -22,3 +22,7 @@ __all__ = [
     "kmeans_foreground", "kmeans_objects",
     "FEATURE_NAMES", "extract_features", "feature_vector",
 ]
+
+from .seeing import SeenBox, SeenObject, SeenScene, Seeing  # noqa: E402  (needs classifier)
+
+__all__ += ["Seeing", "SeenBox", "SeenObject", "SeenScene"]

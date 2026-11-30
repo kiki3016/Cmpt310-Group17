@@ -29,8 +29,8 @@ class Pipeline:
     @classmethod
     def connected(cls) -> "Pipeline":
         """Every finished module plugged in, window uses this"""
-        # TODO(Jiachen): seeing = YourSeeingClass()
-        seeing = None
+        from detector import Seeing  # here so the parser/sim work without the detector
+        seeing = Seeing()
         # TODO(Jassie): arm = YourArmClass()
         arm = None
 
