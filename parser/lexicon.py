@@ -35,7 +35,7 @@ WORDS = {
         "smallest": WordList(("small", "tiny", "smallest"), ("little", "mini")),
     },
     "QUANT": {
-        "all": WordList(("all", "every", "each")),
+        "all": WordList(("all", "every", "each", "everything")),
         "1": WordList(("one",), ("single",)),
         "2": WordList(("two",), ("both", "pair")),
         "3": WordList(("three",)),
@@ -128,6 +128,9 @@ class Lexicon:
                 return entry
 
         return None
+
+    def is_plural(self, word: str) -> bool:
+        return word not in self._entries and self.lookup(word) is not None
 
     @staticmethod
     def _singular_forms(word: str) -> list[str]:
