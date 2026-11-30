@@ -40,13 +40,15 @@ from detector.features import COLOUR_FEATURES, FEATURE_NAMES, SHAPE_FEATURES, de
 from detector.matching import STATUS_HELP, labels_for, match_detections
 from detector.segment import detect
 from sim import SceneConfig, SceneGenerator, render
+from sim.render import object_mask
 
 
 def _r(x: float, nd: int = 5) -> float:
     return round(float(x), nd)
 
 
-def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = None) -> dict:
+def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = None,
+          method: str = "threshold") -> dict:
     cfg = cfg or SceneConfig()
     gen = SceneGenerator(cfg, seed=seed)
     split_rng = np.random.default_rng(seed + 1)
@@ -57,10 +59,13 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
     while n_matched < labelled:
         scene = gen.generate()
         img, id_map = render(scene, return_id_map=True)
-        result = detect(img)
+        result = detect(img, method=method)
         fg = detections_mask(result.objects)
         matches, missed = match_detections(result.objects, id_map)
         split = "test" if split_rng.random() < test_frac else "train"
+        # share of each object left visible (1 = nothing on top), for analysis only
+        vis = {o.id: (id_map == o.id).sum() / max(1, object_mask(o, scene.width, scene.height).sum())
+               for o in scene.objects}
 
         scenes.append({
             "scene_id": scene_id,
@@ -82,6 +87,7 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
                 "label": labels_for(scene, m),
                 "object_ids": m.object_ids,
                 "iou": m.iou,
+                "visible_frac": _r(vis[m.object_ids[0]], 4) if m.status == "matched" else None,
                 "bbox": list(det.bbox),
                 "centroid": [_r(det.centroid[0], 2), _r(det.centroid[1], 2)],
                 "features": {k: (v if isinstance(v, int) else _r(v)) for k, v in feats.items()},
@@ -93,8 +99,8 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
 
     return {
         "info": {
-            "description": "Features measured from detected blobs (baseline colour "
-                           "thresholding + contours), labelled from the scene generator. "
+            "description": f"Features measured from detected blobs ({method} segmentation), "
+                           "labelled from the scene generator. "
                            "Train the classifier on split=='train' and status=='matched'.",
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "generator_seed": seed,
@@ -109,8 +115,8 @@ def build(labelled: int, seed: int, test_frac: float, cfg: SceneConfig | None = 
             "colours": list(cfg.colours),
             "shapes": list(cfg.shapes),
             "status_meanings": STATUS_HELP,
-            "detector": {"box_thresh": 0.25, "obj_thresh": 0.37, "blur": "median 5x5",
-                         "open": 3, "close": 5, "min_area": 150},
+            "detector": {"method": method, "box_thresh": 0.25, "obj_thresh": 0.37,
+                         "blur": "median 5x5", "open": 3, "close": 5, "min_area": 150},
         },
         "summary": summarise(scenes, samples),
         "scenes": scenes,
@@ -130,6 +136,7 @@ def summarise(scenes: list[dict], samples: list[dict]) -> dict:
         "matched_by_split": dict(Counter(s["split"] for s in matched)),
         "matched_by_colour": dict(sorted(Counter(s["label"]["colour"] for s in matched).items())),
         "matched_by_shape": dict(sorted(Counter(s["label"]["shape"] for s in matched).items())),
+        "matched_partly_hidden": sum((s.get("visible_frac") or 1.0) < 0.99 for s in matched),
     }
 
 
@@ -162,11 +169,15 @@ def main() -> None:
     ap.add_argument("--jitter", type=int, default=d.colour_jitter, help="+/- RGB variation per object")
     ap.add_argument("--min-size", type=float, default=d.min_size)
     ap.add_argument("--max-size", type=float, default=d.max_size)
+    ap.add_argument("--overlap-prob", type=float, default=d.overlap_prob)
+    ap.add_argument("--method", default="threshold", choices=["threshold", "kmeans"],
+                    help="segmentation; kmeans keeps overlapping objects as training samples")
     args = ap.parse_args()
 
     cfg = SceneConfig(noise_std=args.noise, colour_jitter=args.jitter,
-                      min_size=args.min_size, max_size=args.max_size)
-    data = build(args.labelled, args.seed, args.test_frac, cfg)
+                      min_size=args.min_size, max_size=args.max_size,
+                      overlap_prob=args.overlap_prob)
+    data = build(args.labelled, args.seed, args.test_frac, cfg, method=args.method)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, indent=1))
@@ -178,6 +189,7 @@ def main() -> None:
     print(f"matched by split: {s['matched_by_split']}")
     print(f"matched by colour: {s['matched_by_colour']}")
     print(f"matched by shape: {s['matched_by_shape']}")
+    print(f"matched and partly hidden: {s['matched_partly_hidden']}")
 
 
 if __name__ == "__main__":
