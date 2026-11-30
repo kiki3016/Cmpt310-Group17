@@ -1,13 +1,14 @@
-"""Train and score taggers: python -m parser.train_tagger [--data data/commands.jsonl] [--markdown out.md]"""
+"""Train and score taggers: python -m parser.training.experiment [--data data/commands.jsonl] [--markdown out.md]"""
 import argparse
 import random
 
+from ..features import FeatureExtractor, FeatureIndexer
+from ..taggers import PerceptronTagger
+from .baselines import KNearestTagger, MostFrequentTagger, TokenMemory
 from .dataset import TEST_SPLITS, TRAIN, CommandDataset, LabelledCommand
 from .evaluation import TagScores
-from .features import FeatureExtractor, FeatureIndexer
-from .perceptron import PerceptronTrainer
 from .report import ConsoleReport, MarkdownReport
-from .taggers import KNearestTagger, MostFrequentTagger, PerceptronTagger, TokenMemory
+from .trainer import PerceptronTrainer, feature_names
 
 DEFAULT_DATA = "data/commands.jsonl"
 SEED = 310
@@ -28,7 +29,9 @@ class TaggerExperiment:
         self.training, self.validation = self._split_validation(all_training)
 
         training_tokens = [command.tokens for command in self.training]
-        self.indexer = FeatureIndexer(FeatureExtractor(), training_tokens)
+        extractor = FeatureExtractor()
+        names = feature_names(extractor, training_tokens)
+        self.indexer = FeatureIndexer(extractor, names)
 
         self.taggers = {}
         # tagger name -> list of (setting, validation accuracy)
@@ -128,7 +131,7 @@ def score(tagger, commands: list[LabelledCommand]) -> TagScores:
 
 
 def main():
-    argument_parser = argparse.ArgumentParser(prog="python -m parser.train_tagger")
+    argument_parser = argparse.ArgumentParser(prog="python -m parser.training.experiment")
     argument_parser.add_argument("--data", default=DEFAULT_DATA, help="labelled commands JSONL")
     argument_parser.add_argument("--seed", type=int, default=SEED, help="seed for validation split and shuffling")
     argument_parser.add_argument("--markdown", default=None, help="also write report tables to this .md file")

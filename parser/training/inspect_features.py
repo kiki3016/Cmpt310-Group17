@@ -1,9 +1,10 @@
-"""Print feature and dataset stats: python -m parser.inspect_features [--data data/commands.jsonl]"""
+"""Print feature and dataset stats: python -m parser.training.inspect_features [--data data/commands.jsonl]"""
 import argparse
 from collections import Counter
 
+from ..features import FeatureExtractor, FeatureIndexer
 from .dataset import LABELS, TEST_SPLITS, TRAIN, CommandDataset, LabelledCommand
-from .features import FeatureExtractor, FeatureIndexer
+from .trainer import feature_names
 
 SLOT_NAMES = ("colour", "shape", "destination")
 DEFAULT_DATA = "data/commands.jsonl"
@@ -18,7 +19,8 @@ class FeatureReport:
 
         training = dataset.split(TRAIN)
         training_tokens = [command.tokens for command in training]
-        self._indexer = FeatureIndexer(self._extractor, training_tokens)
+        names = feature_names(self._extractor, training_tokens)
+        self._indexer = FeatureIndexer(self._extractor, names)
 
     def print_all(self):
         self.print_examples()
@@ -105,7 +107,7 @@ class FeatureReport:
 
 
 def main():
-    argument_parser = argparse.ArgumentParser(prog="python -m parser.inspect_features")
+    argument_parser = argparse.ArgumentParser(prog="python -m parser.training.inspect_features")
     argument_parser.add_argument("--data", default=DEFAULT_DATA, help="labelled commands JSONL")
     arguments = argument_parser.parse_args()
 
