@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from parser import CommandParser, ParsedCommand
 from sim import Scene, render
+from arm import ArmController
 
 from .contracts import ArmPlanner, ArmState, ArmTask, Seeing, SeenBox, SeenObject
 from .matching import CommandMatcher
@@ -31,8 +32,7 @@ class Pipeline:
         """Every finished module plugged in, window uses this"""
         # TODO(Jiachen): seeing = YourSeeingClass()
         seeing = None
-        # TODO(Jassie): arm = YourArmClass()
-        arm = None
+        arm = ArmController()
 
         return cls(seeing, arm)
 
