@@ -26,8 +26,8 @@ from classifier import KNNClassifier
 from .features import detections_mask, extract_features
 from .segment import detect
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATASET = ROOT / "data" / "dataset_kmeans.json"
+# tracked in git (data/ is not): python scripts/export_seeing_model.py
+DEFAULT_MODEL = Path(__file__).resolve().parent / "seeing_model.npz"
 
 
 @dataclass(frozen=True)
@@ -60,25 +60,36 @@ class SeenScene:
 class Seeing:
     """Detector + KNN classifiers behind the pipeline's look(image) contract."""
 
-    def __init__(self, dataset: str | Path = DEFAULT_DATASET, method: str = "kmeans",
-                 k_colour: int = 5, k_shape: int = 5):
+    def __init__(self, model: str | Path = DEFAULT_MODEL, method: str = "kmeans",
+                 k_colour: int = 3, k_shape: int = 1):
+        """
+        model:  detector/seeing_model.npz (default), or a dataset .json from
+                scripts/build_dataset.py
+        k_*:    defaults = grouped 5-fold CV picks in results/knn_pipeline/knn_results.json
+        """
         self.method = method
-        data = json.loads(Path(dataset).read_text())
-        info = data["info"]
-        names = info["feature_names"]
-        rows = [r for r in data["samples"] if r["status"] == "matched" and r["label"]]
-        X = np.array([[r["features"][n] for n in names] for r in rows], dtype=np.float64)
-        colours = np.array([r["label"]["colour"] for r in rows])
-        shapes = np.array([r["label"]["shape"] for r in rows])
+        Xc, Xs, colours, shapes = self._load(Path(model))
+        # every labelled sample (train + test): this is the deployed model
+        self._colour = KNNClassifier(k=k_colour).fit(Xc, colours)
+        self._shape = KNNClassifier(k=k_shape).fit(Xs, shapes)
 
+    def _load(self, path: Path):
+        if path.suffix == ".npz":
+            m = np.load(path)
+            self._colour_feats = [str(f) for f in m["colour_features"]]
+            self._shape_feats = [str(f) for f in m["shape_features"]]
+            return (m["X_colour"].astype(np.float64), m["X_shape"].astype(np.float64),
+                    m["colour"].astype(str), m["shape"].astype(str))
+        data = json.loads(path.read_text())
+        info = data["info"]
+        rows = [r for r in data["samples"] if r["status"] == "matched" and r["label"]]
         # same per-task feature subsets the dataset was built and evaluated with
         self._colour_feats = list(info["colour_features"])
         self._shape_feats = list(info["shape_features"])
-        cidx = [names.index(f) for f in self._colour_feats]
-        sidx = [names.index(f) for f in self._shape_feats]
-        # every labelled sample (train + test): this is the deployed model
-        self._colour = KNNClassifier(k=k_colour).fit(X[:, cidx], colours)
-        self._shape = KNNClassifier(k=k_shape).fit(X[:, sidx], shapes)
+        Xc = np.array([[r["features"][n] for n in self._colour_feats] for r in rows], dtype=np.float64)
+        Xs = np.array([[r["features"][n] for n in self._shape_feats] for r in rows], dtype=np.float64)
+        return (Xc, Xs, np.array([r["label"]["colour"] for r in rows]),
+                np.array([r["label"]["shape"] for r in rows]))
 
     def look(self, image: np.ndarray) -> SeenScene:
         result = detect(image, method=self.method)
