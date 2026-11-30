@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from parser import CommandParser, ParsedCommand
 from sim import Scene, render
+from arm import ArmController
 
 from .contracts import ArmPlanner, ArmState, ArmTask, Seeing, SeenBox, SeenObject
 from .matching import CommandMatcher
@@ -28,11 +29,9 @@ class Pipeline:
 
     @classmethod
     def connected(cls) -> "Pipeline":
-        """Every finished module plugged in, window uses this"""
         from detector import Seeing  # here so the parser/sim work without the detector
         seeing = Seeing()
-        # TODO(Jassie): arm = YourArmClass()
-        arm = None
+        arm = ArmController()
 
         return cls(seeing, arm)
 
