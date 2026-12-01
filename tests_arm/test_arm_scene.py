@@ -13,7 +13,7 @@ def test_robot_can_calculate_distance_to_generated_objects():
     scene = generator.generate()
 
     # Create the robot using the same configuration
-    robot = RobotArm(config)
+    robot = RobotArm(scene.arm)
 
     # Check that the scene contains objects
     assert len(scene.objects) > 0

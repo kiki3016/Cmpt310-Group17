@@ -1,15 +1,17 @@
-from sim.config import SceneConfig
-from sim.scene import SceneObject
 import math
+from typing import Protocol
+
+from sim.scene import SceneObject
+
+
+class _ArmState(Protocol):
+    @property
+    def arm_base(self) -> tuple[float, float]: ...
 
 
 class RobotArm:
-    def __init__(self, config: SceneConfig):
-        self.x , self.y=config.arm_base
-    
+    def __init__(self, arm: _ArmState):
+        self.x, self.y = arm.arm_base
 
     def calculate_distance(self, obj: SceneObject) -> float:
-        dx = self.x - obj.x
-        dy = self.y - obj.y
-        distance = math.sqrt(dx ** 2 + dy ** 2)
-        return distance
+        return math.hypot(self.x - obj.x, self.y - obj.y)
