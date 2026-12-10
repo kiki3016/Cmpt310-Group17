@@ -20,7 +20,8 @@ FPS = 60
 
 class CommandWindow:
 
-    def __init__(self, seed: int | None = None, config: SceneConfig | None = None):
+    def __init__(self, seed: int | None = None, config: SceneConfig | None = None,
+                 perspective_view: bool = False):
         pygame.init()
         self._generator = SceneGenerator(config, seed=seed)
         self._pipeline = Pipeline.connected()
@@ -28,9 +29,10 @@ class CommandWindow:
         self._status = ""
         self._task: ArmRunner | None = None
         self._clock = pygame.time.Clock()
+        self._perspective_view = perspective_view
 
         scene = self._generator.generate()
-        self._view = SceneView(scene)
+        self._view = SceneView(scene, perspective_view=self._perspective_view)
 
         window_height = scene.height + INPUT_HEIGHT + STATUS_HEIGHT
         self._screen = pygame.display.set_mode((scene.width, window_height))
@@ -92,7 +94,7 @@ class CommandWindow:
 
     def _new_scene(self):
         scene = self._generator.generate()
-        self._view = SceneView(scene)
+        self._view = SceneView(scene, perspective_view=self._perspective_view)
         self._status = ""
 
     def _run_command(self, text: str):
