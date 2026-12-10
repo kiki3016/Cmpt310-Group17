@@ -13,6 +13,8 @@ def main():
         description="Type commands to highlight objects in a scene",
     )
     argument_parser.add_argument("--seed", type=int, default=None, help="seed for repeatable scenes")
+    argument_parser.add_argument("--view-3d", action="store_true",
+                                 help="use a fixed 2.5D display without changing detection")
     arguments = argument_parser.parse_args()
 
     picked = StartMenu().run()
@@ -20,7 +22,7 @@ def main():
         return
 
     config = SceneConfig.from_presets(**picked)
-    window = CommandWindow(seed=arguments.seed, config=config)
+    window = CommandWindow(seed=arguments.seed, config=config, perspective_view=arguments.view_3d)
     window.run()
 
 
