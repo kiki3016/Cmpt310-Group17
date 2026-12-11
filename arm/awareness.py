@@ -1,11 +1,11 @@
-from sim.config import SceneConfig
-from sim.scene import SceneObject
+from sim.scene import Arm, SceneObject
 import math
 
 
 class RobotArm:
-    def __init__(self, config: SceneConfig):
-        self.x , self.y=config.arm_base
+    def __init__(self, arm: Arm):
+        # the arm base is now placed randomly per scene, so read it from scene.arm
+        self.x, self.y = arm.arm_base
     
 
     def calculate_distance(self, obj: SceneObject) -> float:

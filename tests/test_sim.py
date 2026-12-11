@@ -49,12 +49,12 @@ def test_objects_stay_on_table_and_out_of_box(scenes):
         for o in s.objects:
             rb = o.bounding_radius
             assert rb <= o.x <= s.width - rb and rb <= o.y <= s.height - rb
-            assert s.box.distance_to(o.x, o.y) >= rb
-            ax, ay = cfg.arm_base
-            assert math.hypot(o.x - ax, o.y - ay) >= cfg.arm_keepout
+            for b in s.boxes:
+                assert b.distance_to(o.x, o.y) >= rb
+            assert s.arm.distance_to(o.x, o.y) >= cfg.arm_keepout
         # box pixels are never covered by an object at generation time
         box_px = (ids == BOX_ID).sum()
-        assert box_px >= 0.95 * s.box.w * s.box.h
+        assert box_px >= 0.95 * sum(b.w * b.h for b in s.boxes)
 
 
 def test_occlusion_limit_and_some_overlap(scenes):
@@ -84,6 +84,6 @@ def test_moving_object_changes_render():
     s = SceneGenerator().generate(seed=9)
     before = render(s, clean=True)
     o = s.objects[0]
-    o.x, o.y = s.box.center
+    o.x, o.y = s.boxes[0].center
     assert o in s.objects_in_box()
     assert not np.array_equal(before, render(s, clean=True))
