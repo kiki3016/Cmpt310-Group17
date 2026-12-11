@@ -3,7 +3,7 @@
 
         python scripts/eval_task_success.py --scenes 200 --out results/task_success
 
-    For every held-out scene we pick one object whose colour + shape is unique in
+    For every test scene we pick one object whose colour + shape is unique in
     that scene (so the command has exactly one right answer) and one box, write a
     command for it, run the whole pipeline, play the arm's steps in the simulator,
     and check the result in the simulator's ground truth:
@@ -18,8 +18,12 @@
     The gap between the two is the share of failures caused by perception.
 
     Two command sets are used:
-      * "seen words"      - words the parser was trained on ("red", "square", "box")
-      * "held-out words"  - synonyms the parser never saw ("ruby", "cuboid", "crate")
+      * "plain words" - the basic word for each value ("red", "square", "box")
+      * "synonyms"    - other words for the same value ("ruby", "cuboid", "crate")
+    The shipped parser (python -m parser.training) is trained on every word in
+    parser/lexicon.py, including the synonyms that the tagger experiment holds
+    out, so neither set is new to it. This checks that synonyms work as well as
+    plain words, not that the parser generalises to unseen words.
 """
 from __future__ import annotations
 
@@ -102,16 +106,17 @@ def play(scene, steps):
             scene.release()
 
 
-def words(slot: str, value: str, held_out: bool) -> list[str]:
+def words(slot: str, value: str, synonyms: bool) -> list[str]:
     wl = WORDS[slot][value]
-    pool = list(wl.held_out) if held_out else [value]
+    # the lexicon's held_out lists: held out only in the tagger experiment
+    pool = list(wl.held_out) if synonyms else [value]
     return pool or [value]
 
 
-def make_command(rng, obj, box, n_boxes: int, held_out: bool) -> str:
-    c = rng.choice(words("COLOUR", obj.colour, held_out))
-    s = rng.choice(words("SHAPE", obj.shape, held_out))
-    d = rng.choice(words("DEST", "box", held_out))
+def make_command(rng, obj, box, n_boxes: int, synonyms: bool) -> str:
+    c = rng.choice(words("COLOUR", obj.colour, synonyms))
+    s = rng.choice(words("SHAPE", obj.shape, synonyms))
+    d = rng.choice(words("DEST", "box", synonyms))
     side = f"{box.side} " if n_boxes > 1 else ""
     return str(rng.choice(TEMPLATES)).format(c=c, s=s, side=side, d=d)
 
@@ -146,7 +151,7 @@ def run_one(pipeline, scene, target_id, box_idx, command):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenes", type=int, default=200)
-    ap.add_argument("--seed", type=int, default=77310, help="held out: not used for training data")
+    ap.add_argument("--seed", type=int, default=77310, help="scene seeds start here; not used for training data")
     ap.add_argument("--overlap-prob", type=float, nargs="+", default=[0.25, 0.6])
     ap.add_argument("--out", default="results/task_success")
     args = ap.parse_args()
@@ -183,11 +188,11 @@ def main() -> None:
             covered = any(o is not target and o.z > target.z
                           and np.hypot(o.x - target.x, o.y - target.y) < o.size + target.size
                           for o in scene.objects)
-            for held in (False, True):
-                cmd = make_command(rng, target, box, len(scene.boxes), held)
+            for syn in (False, True):
+                cmd = make_command(rng, target, box, len(scene.boxes), syn)
                 for name, pipe in (("ours", ours), ("oracle", oracle)):
                     ok, why = run_one(pipe, scene, target.id, box_idx, cmd)
-                    rows.append({"overlap": overlap, "seed": seed, "words": "held-out" if held else "seen",
+                    rows.append({"overlap": overlap, "seed": seed, "words": "synonyms" if syn else "plain words",
                                  "system": name, "command": cmd, "target": f"{target.colour} {target.shape}",
                                  "covered": covered, "success": ok, "reason": why})
 
@@ -195,7 +200,7 @@ def main() -> None:
         return (sum(r["success"] for r in sel) / len(sel)) if sel else float("nan")
 
     for overlap in args.overlap_prob:
-        for words_ in ("seen", "held-out"):
+        for words_ in ("plain words", "synonyms"):
             for name in ("ours", "oracle"):
                 sel = [r for r in rows if r["overlap"] == overlap and r["words"] == words_ and r["system"] == name]
                 reasons = {}
@@ -211,13 +216,13 @@ def main() -> None:
     (out / "task_results.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=1))
 
     lines = ["# End-to-end task success rate", "",
-             f"{args.scenes} held-out scenes per overlap level (seeds from {args.seed + 1}), one command per scene "
-             "per word set. Success = the asked-for object is inside the asked-for box and nothing else was moved "
+             f"{args.scenes} test scenes per overlap level (seeds from {args.seed + 1}), one command per scene "
+             "per word set. Both word sets are in the shipped parser's training vocabulary. Success = the asked-for object is inside the asked-for box and nothing else was moved "
              "into a box. *Oracle* = same parser, matcher and arm, but Seeing replaced by the simulator's true labels.",
              "", "| overlap | words | ours | oracle (true labels) | ours, target not covered | ours, target covered |",
              "|---|---|---|---|---|---|"]
     for overlap in args.overlap_prob:
-        for words_ in ("seen", "held-out"):
+        for words_ in ("plain words", "synonyms"):
             a = summary[f"{overlap}|{words_}|ours"]
             b = summary[f"{overlap}|{words_}|oracle"]
             lines.append(f"| {overlap} | {words_} | {a['success_rate']:.1%} | {b['success_rate']:.1%} | "
@@ -235,8 +240,8 @@ def main() -> None:
     import matplotlib.pyplot as plt
     labels, ours_v, orc_v = [], [], []
     for overlap in args.overlap_prob:
-        for words_ in ("seen", "held-out"):
-            labels.append(f"overlap {overlap}\n{words_} words")
+        for words_ in ("plain words", "synonyms"):
+            labels.append(f"overlap {overlap}\n{words_}")
             ours_v.append(summary[f"{overlap}|{words_}|ours"]["success_rate"] * 100)
             orc_v.append(summary[f"{overlap}|{words_}|oracle"]["success_rate"] * 100)
     x = np.arange(len(labels))
@@ -250,7 +255,7 @@ def main() -> None:
     ax.set_xticks(x, labels, fontsize=8)
     ax.set_ylim(0, 110)
     ax.set_ylabel("task success (%)")
-    ax.set_title(f"End-to-end task success, {args.scenes} held-out scenes per overlap level", fontsize=10)
+    ax.set_title(f"End-to-end task success, {args.scenes} test scenes per overlap level", fontsize=10)
     ax.legend(fontsize=8, loc="lower left")
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()

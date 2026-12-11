@@ -220,13 +220,13 @@ box     : bottom side, drop at (476, 420)
 steps   : [('move', -2.82, 2.4), ('grab',), ('move', -0.71, 2.56), ('release',)]
 problem : None</pre>
 <p>This produces the image in Figure 1. The interactive version is started with <code>python -m interface --seed 310</code>.</p>
-<p>To measure how often the whole task succeeds, <code>scripts/eval_task_success.py</code> gives one command per test scene, runs the pipeline, plays the arm's steps in the simulator, and checks whether the right object ended up in the right box. It runs each command once with our vision module and once with the simulator's true labels.</p>
+<p>To measure how often the whole task succeeds, <code>scripts/eval_task_success.py</code> gives one command per test scene, runs the pipeline, plays the arm's steps in the simulator, and checks whether the right object ended up in the right box. It runs each command once with our vision module and once with the simulator's true labels. Each command is also written two ways, with plain words ("red square") and with synonyms ("ruby cuboid"). Both kinds of word are in the shipped parser's training data, so this checks that synonyms work as well as plain words, not that the parser handles new words.</p>
 <pre>$ python scripts/eval_task_success.py --scenes 200 --out results/task_success
 | overlap | words | ours | oracle (true labels) | ours, target not covered | ours, target covered |
-| 0.25 | seen | 93.5% | 100.0% | 95.5% | 79.2% |
-| 0.25 | held-out | 93.5% | 100.0% | 95.5% | 79.2% |
-| 0.6 | seen | 87.5% | 99.5% | 92.1% | 77.0% |
-| 0.6 | held-out | 87.5% | 99.5% | 92.1% | 77.0% |</pre>
+| 0.25 | plain words | 93.5% | 100.0% | 95.5% | 79.2% |
+| 0.25 | synonyms | 93.5% | 100.0% | 95.5% | 79.2% |
+| 0.6 | plain words | 87.5% | 99.5% | 92.1% | 77.0% |
+| 0.6 | synonyms | 87.5% | 99.5% | 92.1% | 77.0% |</pre>
 <p>Most of the failures with our vision module are cases where the target was merged with an object of the same colour.</p>
 
 <h2>10. Troubleshooting</h2>
