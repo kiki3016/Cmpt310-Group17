@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from detector.segment import (clean_mask, find_box, find_objects, kmeans_foreground, kmeans_objects,
+from detector.segment import (boxes_mask, clean_mask, find_boxes, find_objects, kmeans_foreground, kmeans_objects,
                               preprocess, threshold_objects)
 from sim import SceneConfig, SceneGenerator, render
 
@@ -30,24 +30,25 @@ def gray3(channel: np.ndarray) -> np.ndarray:
     return np.repeat(channel[..., None], 3, axis=2)
 
 
-def box_panel(img: np.ndarray, box) -> np.ndarray:
-    """Camera image with the ignored (masked) area shaded and the box outlined."""
+def box_panel(img: np.ndarray, boxes) -> np.ndarray:
+    """Camera image with the ignored (masked) area shaded and every box outlined."""
     out = img.copy()
-    if box is None:
+    if not boxes:
         return label(out, "4. box: NOT FOUND")
     shade = out.copy()
-    shade[box.mask] = (0, 200, 255)
+    shade[boxes_mask(boxes, out.shape[:2])] = (0, 200, 255)
     out = cv2.addWeighted(shade, 0.35, out, 0.65, 0)
-    cv2.drawContours(out, [box.contour], -1, (0, 160, 255), 2)
-    cx, cy = (int(round(v)) for v in box.center)
-    cv2.drawMarker(out, (cx, cy), (255, 0, 255), cv2.MARKER_CROSS, 16, 2)
-    return label(out, "4. box found + masked out")
+    for box in boxes:
+        cv2.drawContours(out, [box.contour], -1, (0, 160, 255), 2)
+        cx, cy = (int(round(v)) for v in box.center)
+        cv2.drawMarker(out, (cx, cy), (255, 0, 255), cv2.MARKER_CROSS, 16, 2)
+    return label(out, f"4. {len(boxes)} box(es) found + masked out")
 
 
-def objects_panel(img: np.ndarray, objects, box) -> np.ndarray:
+def objects_panel(img: np.ndarray, objects, boxes) -> np.ndarray:
     """Camera image with each detection's outline, id and centroid."""
     out = img.copy()
-    if box is not None:
+    for box in boxes:
         cv2.drawContours(out, [box.contour], -1, (0, 160, 255), 2)
     for d in objects:
         cv2.drawContours(out, [d.contour], -1, (0, 0, 0), 2)
@@ -81,12 +82,12 @@ def main() -> None:
     img = render(scene)                                   # RGB
     hsv = preprocess(img, blur=args.blur)
     blurred = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
-    box = find_box(hsv)
+    boxes = find_boxes(hsv)
     if args.method == "threshold":
-        mask = threshold_objects(hsv, box, s_thresh=args.thresh)
+        mask = threshold_objects(hsv, boxes, s_thresh=args.thresh)
         mask_title = f"5. object mask (S > {args.thresh:.2f})"
     else:
-        mask, cut = kmeans_foreground(hsv, box)
+        mask, cut = kmeans_foreground(hsv, boxes)
         mask_title = f"5. K-means k=2 mask (S > {cut:.2f})"
     cleaned = clean_mask(mask)
     objects = find_objects(cleaned) if args.method == "threshold" else kmeans_objects(hsv, cleaned)
@@ -95,19 +96,19 @@ def main() -> None:
         label(img, "1. camera image"),
         label(blurred, f"2. {args.blur} blur 5x5"),
         label(gray3(hsv[..., 1]), "3. saturation (bright = vivid)"),
-        box_panel(img, box),
+        box_panel(img, boxes),
         label(gray3(mask), mask_title),
         label(gray3(cleaned), "6. cleaned (open 3, close 5)"),
-        objects_panel(img, objects, box),
+        objects_panel(img, objects, boxes),
     ]
     sheet = grid(panels)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))
     print("saved", out)
-    if box is not None:
-        print(f"box bbox={box.bbox} center=({box.center[0]:.1f}, {box.center[1]:.1f})")
-    else:
+    for box in boxes:
+        print(f"box side={box.side} bbox={box.bbox} center=({box.center[0]:.1f}, {box.center[1]:.1f})")
+    if not boxes:
         print("box not found")
     print(f"object pixels: {int((mask > 0).sum())}")
     print(f"objects found: {len(objects)} (scene has {len(scene.objects)})")
